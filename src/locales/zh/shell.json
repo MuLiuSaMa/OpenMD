@@ -51,8 +51,9 @@
   "shell.readOnlyOff": "切换到编辑模式",
   "shell.readOnlyOnTitle": "只读:正文不可编辑,点击链接直接打开 (Ctrl+Shift+E)",
   "shell.readOnlyOffTitle": "编辑:可在正文中直接输入 (Ctrl+Shift+E)",
-  "shell.zenMode": "阅读模式",
+  "shell.zenMode": "沉浸阅读",
   "shell.zenModeTitle": "沉浸阅读:隐藏顶栏、标签栏和侧栏 (Ctrl+Shift+F,Esc 退出)",
   "shell.exitZenMode": "退出阅读模式",
-  "shell.exitZenModeTitle": "退出阅读模式 (Esc)"
+  "shell.exitZenModeTitle": "退出阅读模式 (Esc)",
+  "shell.more": "更多"
 }

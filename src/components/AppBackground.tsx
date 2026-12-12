@@ -29,6 +29,9 @@ export function AppBackground() {
         // 放大一点,避免 blur 在四边透出透明描边。
         transform="scale(1.08)"
         filter={`blur(${backgroundBlur}px)`}
+        // 提到独立合成层:滚动时不必每帧重算模糊,只做图层合成。
+        willChange="transform"
+        css={{ contain: "paint" }}
       />
       {/* 主题色遮罩:暗色主题压暗、亮色主题提亮,让正文在图上仍然清晰。 */}
       <Box position="fixed" inset="0" zIndex={-1} pointerEvents="none" bg="bg.canvas" opacity={0.55} />

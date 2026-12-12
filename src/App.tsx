@@ -265,6 +265,11 @@ export default function App() {
           // 文件夹 → 工作区;有文档就顺势打开第一篇(与“打开文件夹”一致)。
           for (const folder of req.folders) {
             const { firstDoc } = await useWorkspace.getState().openFolder(folder);
+            // 右键“用 OpenMD 打开”要的是“直接看到这个文件夹”:侧栏切到文件树并展开,
+            // 有文档就顺势打开第一篇,否则用户会以为没加载成功。
+            const settings = useSettings.getState();
+            settings.setSidebarTab("files");
+            if (!settings.tocOpen) settings.setTocOpen(true);
             if (firstDoc) await useTabs.getState().openPath(firstDoc);
           }
         }

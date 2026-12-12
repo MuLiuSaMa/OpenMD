@@ -58,9 +58,5 @@
   "settings.qq.noData": "暂无 QQ 群数据",
   "settings.qq.updatedAt": "数据更新于 {{time}}",
   "settings.general.contextMenu": "文件夹右键菜单",
-  "settings.general.contextMenuHint": "在资源管理器文件夹空白处右键选择“用 OpenMD 打开”,直接加载该文件夹为工作区",
-  "settings.general.contextMenuOn": "已注册",
-  "settings.general.contextMenuOff": "未注册",
-  "settings.general.contextMenuAdd": "注册",
-  "settings.general.contextMenuRemove": "取消注册"
+  "settings.general.contextMenuHint": "在资源管理器文件夹空白处或文件夹图标上右键,选择「用 OpenMD 打开」,直接把这个文件夹作为工作区加载(应用已在运行时同样生效)。"
 }

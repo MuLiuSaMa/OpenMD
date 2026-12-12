@@ -65,17 +65,30 @@ function makeService(): TurndownService {
     },
   });
   // Math: KaTeX keeps the original TeX in a MathML annotation node.
+  // Both the inline `span.katex` and the display wrapper `span.katex-display`
+  // match: the display wrapper is the top-level block the renderer produces
+  // for `$$…$$` (inside a `<section>`), so it has to round-trip as a math
+  // *block*, not as inline `$…$`.
   instance.addRule("katex", {
     filter: (node) =>
       node.nodeName === "SPAN" &&
-      (node as HTMLElement).classList.contains("katex"),
+      ((node as HTMLElement).classList.contains("katex") ||
+        (node as HTMLElement).classList.contains("katex-display")),
     replacement: (_content, node) => {
+      const el = node as HTMLElement;
       const annotation = node.querySelector?.('annotation[encoding="application/x-tex"]');
       const tex = annotation?.textContent?.trim() ?? node.textContent?.trim() ?? "";
-      return (node as HTMLElement).classList.contains("katex-display")
-        ? `\n\n$$\n${tex}\n$$\n\n`
-        : `$${tex}$`;
+      const display =
+        el.classList.contains("katex-display") ||
+        !!el.querySelector?.(".katex-display") ||
+        !!el.closest?.(".katex-display");
+      return display ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
     },
+  });
+  // 分割线统一写 `---`(turndown 默认是 `* * *`,虽然等价但和本仓库的写法不一致)。
+  instance.addRule("thematicBreak", {
+    filter: "hr",
+    replacement: () => "\n\n---\n\n",
   });
   // GitHub/Obsidian alerts and callouts.
   instance.addRule("alert", {

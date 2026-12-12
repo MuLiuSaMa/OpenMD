@@ -58,9 +58,5 @@
   "settings.qq.noData": "QQグループのデータがありません",
   "settings.qq.updatedAt": "{{time}} に更新",
   "settings.general.contextMenu": "フォルダーの右クリックメニュー",
-  "settings.general.contextMenuHint": "エクスプローラーのフォルダー余白を右クリックして「OpenMD で開く」を選ぶと、そのフォルダーをワークスペースとして読み込みます",
-  "settings.general.contextMenuOn": "登録済み",
-  "settings.general.contextMenuOff": "未登録",
-  "settings.general.contextMenuAdd": "登録",
-  "settings.general.contextMenuRemove": "登録解除"
+  "settings.general.contextMenuHint": "エクスプローラーのフォルダー余白またはフォルダーアイコンを右クリックし、「OpenMD で開く」を選ぶと、そのフォルダーをワークスペースとして直接読み込みます(アプリ起動中でも有効)。"
 }

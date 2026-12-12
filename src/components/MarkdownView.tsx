@@ -1,24 +1,47 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Alert, Box, Button, Flex, SegmentGroup } from "@chakra-ui/react";
+import {
+  Alert,
+  Box,
+  Button,
+  Flex,
+  HStack,
+  SegmentGroup,
+  Switch,
+  Text,
+  VStack,
+} from "@chakra-ui/react";
 import {
   Bold,
+  Code,
   Code2,
   ClipboardPaste,
   Copy,
   Eye,
   ExternalLink,
+  Highlighter,
   Image as ImageIcon,
   ImagePlus,
   Italic,
   Link2,
+  List,
+  ListOrdered,
+  ListTodo,
+  Minus,
+  Quote,
+  Table,
   Play,
   Redo2,
   RemoveFormatting,
   Replace,
   Scissors,
+  Sigma,
   Strikethrough,
+  Subscript,
+  Superscript,
+  Underline,
   Undo2,
 } from "lucide-react";
+import katex from "katex";
 import i18n from "i18next";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
@@ -223,6 +246,72 @@ function fileUrlToPath(href: string): string | null {
 }
 
 /** 代码视图目录用的源码标题(ATX 形式,跳过围栏代码块内的假标题)。 */
+/** 选区浮动栏「转换为」菜单支持的块类型。 */
+type BlockKind =
+  | "paragraph"
+  | "h1"
+  | "h2"
+  | "h3"
+  | "h4"
+  | "h5"
+  | "h6"
+  | "quote"
+  | "ul"
+  | "ol"
+  | "task"
+  | "code"
+  | "math"
+  | "table"
+  | "hr";
+
+/** 选区面板里的图标按钮(统一尺寸,便于排成网格)。 */
+function BarBtn({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      size="2xs"
+      variant="ghost"
+      px={1}
+      minW="26px"
+      h="26px"
+      flexShrink={0}
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
+/** 选区面板里的纯文字按钮(H1–H6)。 */
+function BarTextBtn({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+  return (
+    <Button
+      size="2xs"
+      variant="ghost"
+      px={1.5}
+      minW="30px"
+      h="26px"
+      flexShrink={0}
+      fontSize="xs"
+      fontWeight="medium"
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  );
+}
+
 interface SourceHeading {
   line: number;
   text: string;
@@ -301,7 +390,15 @@ export function MarkdownView({
   hideViewToggle?: boolean;
 }) {
   const { t } = useTranslation();
-  const { fontSize, contentPadding, viewMode: globalViewMode, setViewMode: setGlobalViewMode, readOnly } = useSettings();
+  const {
+    fontSize,
+    contentPadding,
+    viewMode: globalViewMode,
+    setViewMode: setGlobalViewMode,
+    readOnly,
+    setReadOnly,
+    zenMode,
+  } = useSettings();
   const viewMode = viewModeOverride ?? globalViewMode;
   const setViewMode = onViewModeChange ?? setGlobalViewMode;
   const { resolvedTheme } = useTheme();
@@ -422,8 +519,6 @@ export function MarkdownView({
   const codePreRef = useRef<HTMLPreElement | null>(null);
   const lastTabIdRef = useRef(tab.id);
   const scrollRaf = useRef(0);
-  // 滚动同步限流:scrollY 只低频写入 store(高频率会整树重渲染,滚动掉帧)。
-  const lastScrollSyncRef = useRef(0);
   const userScrolledRef = useRef(false);
   // 阅读位置落盘去抖:scrollend 不是所有 WebView 版本都支持,这里再兜一层。
   const positionSaveTimerRef = useRef(0);
@@ -708,19 +803,27 @@ export function MarkdownView({
     imgRedoRef.current = [];
   }, [tab.content]);
 
-  // Ctrl+Z / Ctrl+Y(Ctrl+Shift+Z)统一路由:自建栈优先;否则走原生撤销/重做
-  // 并修复字号标记 span。直接放行原生会漏掉标记修复,所以一律接管。
+  // Ctrl+Z / Ctrl+Y(Ctrl+Shift+Z):默认**不拦截**,交给 Chromium 的 contentEditable
+  // 原生撤销栈 —— 之前一律 preventDefault + execCommand("undo") 会让原生撤销失效
+  // (execCommand 在 WebView2 里对 contentEditable 的历史经常是 no-op)。
+  // 只有图片缩放/替换这类我们自己维护的操作栈有待撤销项时才接管。
   useEffect(() => {
     if (!editable || viewMode !== "preview") return;
     const onUndoKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
-        e.preventDefault();
-        menuUndo();
-      } else if (key === "y" || (key === "z" && e.shiftKey)) {
-        e.preventDefault();
-        menuRedo();
+        if (imgUndoRef.current.length > 0) {
+          e.preventDefault();
+          menuUndo();
+        }
+        return;
+      }
+      if (key === "y" || (key === "z" && e.shiftKey)) {
+        if (imgRedoRef.current.length > 0) {
+          e.preventDefault();
+          menuRedo();
+        }
       }
     };
     window.addEventListener("keydown", onUndoKey);
@@ -753,19 +856,19 @@ export function MarkdownView({
     };
   }, [editable, viewMode, tab.id, tab.path, schedulePreviewPatch, flushPreviewEdits]);
 
-  // MarkText 式选区浮动格式栏 + 光标上下文语法显隐
+  // 选区浮动面板(块级类型 + 行内格式)+ 光标上下文语法显隐
   const [selectionBar, setSelectionBar] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
     if (!editable || viewMode !== "preview") {
       setSelectionBar(null);
       return;
     }
-    const onSelectionChange = () => {
+
+    /** 按当前选区重算面板位置;选区不在正文里或已滚出视口时收起。 */
+    const positionBar = () => {
       const article = articleRef.current;
-      if (!article) return;
-      syncActiveSyntaxMarkers(article);
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+      if (!article || !sel || sel.isCollapsed || sel.rangeCount === 0) {
         setSelectionBar(null);
         return;
       }
@@ -779,13 +882,49 @@ export function MarkdownView({
         setSelectionBar(null);
         return;
       }
+      // 选区整体滚出视口后不再跟着,避免面板挂在屏幕边缘。
+      if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        setSelectionBar(null);
+        return;
+      }
+      const panelW = 300;
+      const panelH = 96;
       setSelectionBar({
-        x: Math.max(120, Math.min(window.innerWidth - 120, rect.left + rect.width / 2)),
-        y: Math.max(52, rect.top - 42),
+        x: Math.max(
+          panelW / 2 + 8,
+          Math.min(window.innerWidth - panelW / 2 - 8, rect.left + rect.width / 2),
+        ),
+        y: Math.max(8, rect.top - panelH - 10),
       });
     };
+
+    const onSelectionChange = () => {
+      const article = articleRef.current;
+      if (article) syncActiveSyntaxMarkers(article);
+      positionBar();
+    };
+
+    // 滚动/缩放时选区本身不变,但它的屏幕坐标会变:必须按帧重算,
+    // 否则面板会一直停在打开时的位置(用户拖滚动条时最明显)。
+    let raf = 0;
+    const onViewportChange = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        positionBar();
+      });
+    };
+
     document.addEventListener("selectionchange", onSelectionChange);
-    return () => document.removeEventListener("selectionchange", onSelectionChange);
+    // capture=true:正文用的是内层滚动容器,scroll 不冒泡到 window。
+    document.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
+    };
   }, [editable, viewMode]);
 
   const onArticleInput = useCallback(() => {
@@ -839,6 +978,233 @@ export function MarkdownView({
     next.selectNodeContents(code);
     sel.addRange(next);
   }, []);
+
+  /** 行内语义标签:选中则包裹,已在该标签内则还原为纯文本。
+   *  `mark`/`sup`/`sub`/`ins` 在 backconvert 里都有对应 markdown 规则
+   *  (`==`/`^`/`~`/`++`),所以存盘不会丢格式。 */
+  const toggleInlineTag = useCallback(
+    (tag: "mark" | "sup" | "sub" | "ins") => {
+      const article = articleRef.current;
+      const sel = window.getSelection();
+      if (!article || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      const ancestor =
+        range.commonAncestorContainer instanceof Element
+          ? range.commonAncestorContainer
+          : range.commonAncestorContainer.parentElement;
+      const existing = ancestor?.closest(tag);
+      if (existing && article.contains(existing)) {
+        const text = document.createTextNode(existing.textContent ?? "");
+        existing.replaceWith(text);
+        const block = text.parentElement?.closest<HTMLElement>("[data-source-line]");
+        if (block) markBlockDirty(block);
+        return;
+      }
+      const el = document.createElement(tag);
+      el.textContent = range.toString();
+      range.deleteContents();
+      range.insertNode(el);
+      sel.removeAllRanges();
+      const next = document.createRange();
+      next.selectNodeContents(el);
+      sel.addRange(next);
+      const block = el.closest<HTMLElement>("[data-source-line]");
+      if (block) markBlockDirty(block);
+    },
+    [markBlockDirty],
+  );
+
+  /** 行内公式:把选中文本当 TeX 渲染;TeX 原文留在 annotation 里,回写仍是 `$...$`。 */
+  const insertInlineMath = useCallback(() => {
+    const article = articleRef.current;
+    const sel = window.getSelection();
+    if (!article || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const tex = range.toString().trim();
+    if (!tex) return;
+    try {
+      const wrapper = document.createElement("span");
+      wrapper.innerHTML = katex.renderToString(tex, { throwOnError: false, strict: "ignore" });
+      const rendered = wrapper.firstElementChild;
+      if (!rendered) return;
+      range.deleteContents();
+      range.insertNode(rendered);
+      sel.removeAllRanges();
+      const next = document.createRange();
+      next.selectNodeContents(rendered);
+      sel.addRange(next);
+      const block =
+        rendered instanceof HTMLElement
+          ? rendered.closest<HTMLElement>("[data-source-line]")
+          : null;
+      if (block) markBlockDirty(block);
+    } catch (e) {
+      console.warn("行内公式渲染失败:", e);
+    }
+  }, [markBlockDirty]);
+
+  /** 选中文字 → 包成链接。URL 用原生 prompt 收(不是常驻 UI,不值得为它做一套弹窗)。 */
+  const wrapSelectionLink = useCallback(() => {
+    const article = articleRef.current;
+    const sel = window.getSelection();
+    if (!article || !sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0).cloneRange();
+    const text = range.toString();
+    if (!text.trim()) return;
+    const url = window.prompt(i18n.t("viewer.menu.linkPrompt"), "https://");
+    if (!url || !url.trim()) return;
+    const link = document.createElement("a");
+    link.setAttribute("href", url.trim());
+    link.textContent = text;
+    if (/^https?:\/\//i.test(url.trim())) {
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener noreferrer");
+    }
+    range.deleteContents();
+    range.insertNode(link);
+    const block = link.closest<HTMLElement>("[data-source-line]");
+    if (block) markBlockDirty(block);
+    sel.removeAllRanges();
+    const next = document.createRange();
+    next.selectNodeContents(link);
+    sel.addRange(next);
+  }, [markBlockDirty]);
+
+  /**
+   * 把「选区所在的块」整体换成另一种结构(正文/标题/引用/列表/代码块/公式块/表格/分割线)。
+   *
+   * 交互:选中文字 → 浮动栏「转换为」→ 选类型。选区落在哪个块,就改哪个块,
+   * 不用回到行首敲 ######。只改 DOM,回写仍走 previewEdit 的段落映射,
+   * 新块继承原块的 data-source-line / data-source-end。
+   */
+  const transformBlock = useCallback(
+    (kind: BlockKind) => {
+      const article = articleRef.current;
+      const sel = window.getSelection();
+      if (!article || !sel || sel.rangeCount === 0) return;
+      const node = sel.anchorNode;
+      if (!node || !article.contains(node)) return;
+      let block: HTMLElement | null = node instanceof HTMLElement ? node : node.parentElement;
+      while (block && block.parentElement !== article) block = block.parentElement;
+      if (!block || block.parentElement !== article) return;
+      // 富块(Mermaid/Vega/Chart)和原始 HTML 块不参与结构转换,避免破坏其源码。
+      if (block.classList.contains("md-rich") || block.dataset.rawHtml !== undefined) return;
+      const start = block.dataset.sourceLine;
+      const end = block.dataset.sourceEnd;
+      if (start === undefined || end === undefined) return;
+
+      const children = () => Array.from(block!.childNodes).map((n) => n.cloneNode(true));
+      const text = (block.textContent ?? "").trim();
+      const wrap = (tag: string, kids: Node[]) => {
+        const el = document.createElement(tag);
+        for (const kid of kids) el.appendChild(kid);
+        return el;
+      };
+      const makeList = (tag: "ul" | "ol", task: boolean) => {
+        const li = wrap("li", children());
+        if (task) {
+          li.classList.add("task-list-item");
+          const box = document.createElement("input");
+          box.type = "checkbox";
+          box.className = "task-list-item-checkbox";
+          li.insertBefore(box, li.firstChild);
+        }
+        const list = wrap(tag, [li]);
+        if (task) list.classList.add("contains-task-list");
+        return list;
+      };
+
+      let next: HTMLElement;
+      switch (kind) {
+        case "paragraph":
+          next = wrap("p", children());
+          break;
+        case "h1":
+        case "h2":
+        case "h3":
+        case "h4":
+        case "h5":
+        case "h6":
+          next = wrap(kind, children());
+          break;
+        case "quote": {
+          const p = wrap("p", children());
+          next = wrap("blockquote", [p]);
+          break;
+        }
+        case "ul":
+          next = makeList("ul", false);
+          break;
+        case "ol":
+          next = makeList("ol", false);
+          break;
+        case "task":
+          next = makeList("ul", true);
+          break;
+        case "code": {
+          const code = document.createElement("code");
+          code.textContent = text;
+          next = wrap("pre", [code]);
+          break;
+        }
+        case "math": {
+          const holder = document.createElement("div");
+          holder.innerHTML = katex.renderToString(text || "x", {
+            displayMode: true,
+            throwOnError: false,
+            strict: "ignore",
+          });
+          const rendered = holder.firstElementChild;
+          if (!(rendered instanceof HTMLElement)) return;
+          // 和渲染器一致的外层 <section>:回写时整块转成 `$$…$$`。
+          next = wrap("section", [rendered]);
+          break;
+        }
+        case "table": {
+          const table = document.createElement("table");
+          const thead = document.createElement("thead");
+          const headRow = document.createElement("tr");
+          const headers = ["列 1", "列 2"];
+          if (text) headers[0] = text;
+          for (const h of headers) {
+            const th = document.createElement("th");
+            th.textContent = h;
+            headRow.appendChild(th);
+          }
+          thead.appendChild(headRow);
+          const tbody = document.createElement("tbody");
+          const bodyRow = document.createElement("tr");
+          for (let i = 0; i < headers.length; i++) bodyRow.appendChild(document.createElement("td"));
+          tbody.appendChild(bodyRow);
+          table.append(thead, tbody);
+          next = table;
+          break;
+        }
+        case "hr":
+          next = document.createElement("hr");
+          break;
+        default:
+          return;
+      }
+
+      next.dataset.sourceLine = start;
+      next.dataset.sourceEnd = end;
+      block.replaceWith(next);
+      markBlockDirty(next);
+
+      // 光标落到新块末尾(分割线没有内容,放到它后面),方便接着输入。
+      sel.removeAllRanges();
+      const range = document.createRange();
+      if (kind === "hr") {
+        range.setStartAfter(next);
+      } else {
+        range.selectNodeContents(next);
+        range.collapse(false);
+      }
+      sel.addRange(range);
+    },
+    [markBlockDirty],
+  );
 
   // ---- 内容区右键菜单(替代 WebView2 默认菜单)与图片编辑 ----
   const [menu, setMenu] = useState<{ x: number; y: number; target: Element } | null>(null);
@@ -1184,6 +1550,56 @@ export function MarkdownView({
             },
           },
           {
+            type: "item",
+            label: t("viewer.menu.highlight"),
+            icon: <Highlighter size={14} />,
+            onClick: () => {
+              articleRef.current?.focus();
+              restoreMenuSelection();
+              toggleInlineTag("mark");
+            },
+          },
+          {
+            type: "item",
+            label: t("viewer.menu.superscript"),
+            icon: <Superscript size={14} />,
+            onClick: () => {
+              articleRef.current?.focus();
+              restoreMenuSelection();
+              toggleInlineTag("sup");
+            },
+          },
+          {
+            type: "item",
+            label: t("viewer.menu.subscript"),
+            icon: <Subscript size={14} />,
+            onClick: () => {
+              articleRef.current?.focus();
+              restoreMenuSelection();
+              toggleInlineTag("sub");
+            },
+          },
+          {
+            type: "item",
+            label: t("viewer.menu.underline"),
+            icon: <Underline size={14} />,
+            onClick: () => {
+              articleRef.current?.focus();
+              restoreMenuSelection();
+              toggleInlineTag("ins");
+            },
+          },
+          {
+            type: "item",
+            label: t("viewer.menu.inlineMath"),
+            icon: <Sigma size={14} />,
+            onClick: () => {
+              articleRef.current?.focus();
+              restoreMenuSelection();
+              insertInlineMath();
+            },
+          },
+          {
             type: "custom",
             node: (
               <MenuStepper
@@ -1261,7 +1677,7 @@ export function MarkdownView({
       return entries;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 菜单条目依赖众多动作回调,均为稳定 useCallback
-    [editable, readOnly, viewMode, menuUndo, menuRedo, insertImageAtCaret, replaceImage, resizeImage, textareaCopy, textareaPaste, applySelectionFontSize, alignSelectedBlocks, restoreMenuSelection, openHref],
+    [editable, readOnly, viewMode, menuUndo, menuRedo, insertImageAtCaret, replaceImage, resizeImage, textareaCopy, textareaPaste, applySelectionFontSize, alignSelectedBlocks, restoreMenuSelection, openHref, toggleInlineTag, insertInlineMath],
   );
 
   const pasteIntoPreview = useCallback(async () => {
@@ -1359,7 +1775,6 @@ export function MarkdownView({
     const el = scrollRef.current;
     if (!el) return;
     const onScrollEnd = () => {
-      lastScrollSyncRef.current = performance.now();
       setScrollInStore(tab.id, el.scrollTop);
       // 跨会话记忆:同一文件下次(哪怕重启应用)从这儿继续读。
       if (tab.path) useReadingPosition.getState().remember(tab.path, el.scrollTop);
@@ -1374,9 +1789,12 @@ export function MarkdownView({
     const path = tab.path;
     return () => {
       window.clearTimeout(positionSaveTimerRef.current);
-      if (path && el) useReadingPosition.getState().remember(path, el.scrollTop);
+      if (!el) return;
+      // 切标签/关标签时把会话内位置写回 store,下次打开这个标签能接上。
+      setScrollInStore(tab.id, el.scrollTop);
+      if (path) useReadingPosition.getState().remember(path, el.scrollTop);
     };
-  }, [tab.id, tab.path]);
+  }, [tab.id, tab.path, setScrollInStore]);
 
 
   if (!tab.path) {
@@ -1407,11 +1825,9 @@ export function MarkdownView({
       scrollRaf.current = 0;
       const el = scrollRef.current;
       if (!el) return;
-      const now = performance.now();
-      if (now - lastScrollSyncRef.current >= 200) {
-        lastScrollSyncRef.current = now;
-        setScrollInStore(tab.id, el.scrollTop);
-      }
+      // 滚动期间**不写 zustand store**:tabs 数组一变,App/StatusBar/侧栏都会重渲染,
+      // 这是长文档滚动掉帧的主要来源。会话内位置只在 scrollend / 卸载时写一次;
+      // 跨会话的阅读位置在这里只做去抖落盘(纯 localStorage,不触发渲染)。
       if (tab.path) {
         window.clearTimeout(positionSaveTimerRef.current);
         positionSaveTimerRef.current = window.setTimeout(() => {
@@ -1424,11 +1840,12 @@ export function MarkdownView({
 
   return (
     <Box flex={1} position="relative" display="flex" flexDirection="column" minW={0} minH={0}>
-      {/* 「预览/代码」悬浮在内容区右上角,不单独占一行(编辑/保存已移入顶栏)。 */}
+      {/* 「只读 + 预览/代码」悬浮在内容区右上角,不单独占一行。
+          沉浸阅读模式下顶部有一条 34px 的退出条,整体下移避让,避免两个控件叠在一起。 */}
       {!hideViewToggle && (
         <Box
           position="absolute"
-          top="8px"
+          top={zenMode ? "42px" : "8px"}
           right="16px"
           zIndex={40}
           borderRadius="8px"
@@ -1441,6 +1858,30 @@ export function MarkdownView({
           alignItems="center"
           p="2px"
         >
+          {/* 只读开关:默认关闭 = 编辑;打开 = 只读(等价 Ctrl+Shift+E)。 */}
+          <HStack
+            gap={1.5}
+            px={1.5}
+            h="24px"
+            flexShrink={0}
+            title={readOnly ? t("shell.readOnlyOffTitle") : t("shell.readOnlyOnTitle")}
+          >
+            <Text fontSize="2xs" color="fg.muted" userSelect="none">
+              {t("shell.readOnly")}
+            </Text>
+            <Switch.Root
+              size="sm"
+              checked={readOnly}
+              onCheckedChange={(e) => setReadOnly(!!e.checked)}
+              aria-label={t("shell.readOnly")}
+            >
+              <Switch.HiddenInput />
+              <Switch.Control>
+                <Switch.Thumb />
+              </Switch.Control>
+            </Switch.Root>
+          </HStack>
+          <Box w="1px" h="16px" bg="border.subtle" mr={0.5} flexShrink={0} />
           <SegmentGroup.Root
             size="xs"
             value={viewMode}
@@ -1491,6 +1932,8 @@ export function MarkdownView({
           minW={0}
           minH={0}
           overflowY="auto"
+          // 滚动链止于正文:避免滚到底后把滚动传给外层 WebView,产生"整窗晃动"。
+          overscrollBehavior="contain"
           onScroll={handleScroll}
           onContextMenu={onContentContextMenu}
         >
@@ -1560,9 +2003,11 @@ export function MarkdownView({
           onExit={() => setPresenting(false)}
         />
       )}
-      {/* 选区浮动格式栏（MarkText 风格）：选中文本时浮现加粗/斜体/删除线/行内代码/清除格式 */}
+      {/* 选区浮动面板(MarkText 式三行网格):块级类型 + 块级结构 + 行内格式。
+          三行分别是 正文/H1–H6、引用/列表/代码块/公式/表格/分割线、
+          加粗/斜体/删除线/下划线/行内代码/链接/高亮/上下标/清除格式。 */}
       {selectionBar && editable && viewMode === "preview" && (
-        <Flex
+        <Box
           position="fixed"
           zIndex={60}
           style={{
@@ -1570,64 +2015,101 @@ export function MarkdownView({
             top: `${selectionBar.y}px`,
             transform: "translateX(-50%)",
           }}
-          alignItems="center"
-          gap={0.5}
           px={1.5}
           py={1}
-          borderRadius="8px"
+          borderRadius="10px"
           borderWidth="1px"
           borderColor="border.subtle"
           bg="bg.panel"
-          boxShadow="md"
+          boxShadow="lg"
           backdropFilter="blur(8px)"
           onMouseDown={(e) => e.preventDefault()}
         >
-          <Button
-            size="2xs"
-            variant="ghost"
-            px={1.5}
-            title={t("viewer.menu.bold")}
-            onClick={() => document.execCommand("bold")}
-          >
-            <Bold size={13} />
-          </Button>
-          <Button
-            size="2xs"
-            variant="ghost"
-            px={1.5}
-            title="Italic"
-            onClick={() => document.execCommand("italic")}
-          >
-            <Italic size={13} />
-          </Button>
-          <Button
-            size="2xs"
-            variant="ghost"
-            px={1.5}
-            title="Strikethrough"
-            onClick={() => document.execCommand("strikeThrough")}
-          >
-            <Strikethrough size={13} />
-          </Button>
-          <Button
-            size="2xs"
-            variant="ghost"
-            px={1.5}
-            title="Inline Code"
-            onClick={toggleInlineCodeSelection}
-          >
-            <Code2 size={13} />
-          </Button>
-          <Button
-            size="2xs"
-            variant="ghost"
-            px={1.5}
-            title="Clear Format"
-            onClick={() => document.execCommand("removeFormat")}
-          >
-            <RemoveFormatting size={13} />
-          </Button>
-        </Flex>
+          <VStack gap={0.5} align="stretch">
+            {/* 第一行:正文 / H1–H6 */}
+            <HStack gap={0.5}>
+              <BarTextBtn
+                label="T"
+                title={t("viewer.block.paragraph")}
+                onClick={() => transformBlock("paragraph")}
+              />
+              {([1, 2, 3, 4, 5, 6] as const).map((n) => (
+                <BarTextBtn
+                  key={n}
+                  label={`H${n}`}
+                  title={t(`viewer.block.h${n}`)}
+                  onClick={() => transformBlock(`h${n}` as BlockKind)}
+                />
+              ))}
+            </HStack>
+            {/* 第二行:引用 / 列表 / 代码块 / 公式块 / 表格 / 分割线 */}
+            <HStack gap={0.5}>
+              <BarBtn label={t("viewer.block.quote")} onClick={() => transformBlock("quote")}>
+                <Quote size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.ul")} onClick={() => transformBlock("ul")}>
+                <List size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.ol")} onClick={() => transformBlock("ol")}>
+                <ListOrdered size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.task")} onClick={() => transformBlock("task")}>
+                <ListTodo size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.code")} onClick={() => transformBlock("code")}>
+                <Code size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.math")} onClick={() => transformBlock("math")}>
+                <Sigma size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.table")} onClick={() => transformBlock("table")}>
+                <Table size={14} />
+              </BarBtn>
+              <BarBtn label={t("viewer.block.hr")} onClick={() => transformBlock("hr")}>
+                <Minus size={14} />
+              </BarBtn>
+            </HStack>
+            {/* 第三行:行内格式 */}
+            <HStack gap={0.5}>
+              <BarBtn label={t("viewer.menu.bold")} onClick={() => document.execCommand("bold")}>
+                <Bold size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.italic")} onClick={() => document.execCommand("italic")}>
+                <Italic size={13} />
+              </BarBtn>
+              <BarBtn
+                label={t("viewer.menu.strikethrough")}
+                onClick={() => document.execCommand("strikeThrough")}
+              >
+                <Strikethrough size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.underline")} onClick={() => toggleInlineTag("ins")}>
+                <Underline size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.inlineCode")} onClick={toggleInlineCodeSelection}>
+                <Code2 size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.link")} onClick={wrapSelectionLink}>
+                <Link2 size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.highlight")} onClick={() => toggleInlineTag("mark")}>
+                <Highlighter size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.superscript")} onClick={() => toggleInlineTag("sup")}>
+                <Superscript size={13} />
+              </BarBtn>
+              <BarBtn label={t("viewer.menu.subscript")} onClick={() => toggleInlineTag("sub")}>
+                <Subscript size={13} />
+              </BarBtn>
+              <BarBtn
+                label={t("viewer.menu.clearFormat")}
+                onClick={() => document.execCommand("removeFormat")}
+              >
+                <RemoveFormatting size={13} />
+              </BarBtn>
+            </HStack>
+          </VStack>
+        </Box>
       )}
       {/* 图片拖拽手柄:视口定位在图片右下角,拖动实时调宽。 */}
       {resizeHandle && editable && viewMode === "preview" && (

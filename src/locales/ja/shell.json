@@ -51,8 +51,9 @@
   "shell.readOnlyOff": "編集モードに切り替え",
   "shell.readOnlyOnTitle": "閲覧:本文は編集できません。リンクはクリックで開きます (Ctrl+Shift+E)",
   "shell.readOnlyOffTitle": "編集:本文を直接入力できます (Ctrl+Shift+E)",
-  "shell.zenMode": "読書モード",
+  "shell.zenMode": "没入モード",
   "shell.zenModeTitle": "読書モード:ツールバー・タブ・サイドバーを隠します (Ctrl+Shift+F、Esc で終了)",
   "shell.exitZenMode": "読書モードを終了",
-  "shell.exitZenModeTitle": "読書モードを終了 (Esc)"
+  "shell.exitZenModeTitle": "読書モードを終了 (Esc)",
+  "shell.more": "その他"
 }

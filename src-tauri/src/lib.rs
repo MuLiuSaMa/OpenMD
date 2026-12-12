@@ -320,3 +320,31 @@ pub fn run() {
             let _ = (app, event);
         });
 }
+
+#[cfg(test)]
+mod open_args_tests {
+    use super::collect_open_args;
+
+    /// 右键菜单/双击会把目标作为 argv[1] 传进来:文件 → 标签页,目录 → 工作区。
+    /// 这条路径同时也是单实例转发走的路径,所以它必须能区分文件与目录。
+    #[test]
+    fn splits_markdown_files_and_folders() {
+        let dir = std::env::temp_dir();
+        let file = dir.join("openmd-open-args-test.md");
+        std::fs::write(&file, "# test").expect("write temp markdown file");
+
+        let argv = vec![
+            "openmd.exe".to_string(),
+            file.to_string_lossy().into_owned(),
+            dir.to_string_lossy().into_owned(),
+            dir.join("does-not-exist.md").to_string_lossy().into_owned(),
+            "--hidden-flag".to_string(),
+        ];
+        let (files, folders) = collect_open_args(argv.into_iter());
+
+        assert_eq!(files, vec![file.to_string_lossy().into_owned()]);
+        assert_eq!(folders, vec![dir.to_string_lossy().into_owned()]);
+
+        std::fs::remove_file(&file).ok();
+    }
+}

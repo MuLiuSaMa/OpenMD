@@ -51,8 +51,9 @@
   "shell.readOnlyOff": "切換到編輯模式",
   "shell.readOnlyOnTitle": "唯讀:正文不可編輯,點擊連結直接開啟 (Ctrl+Shift+E)",
   "shell.readOnlyOffTitle": "編輯:可在正文中直接輸入 (Ctrl+Shift+E)",
-  "shell.zenMode": "閱讀模式",
+  "shell.zenMode": "沉浸閱讀",
   "shell.zenModeTitle": "沉浸閱讀:隱藏頂欄、分頁列和側欄 (Ctrl+Shift+F,Esc 離開)",
   "shell.exitZenMode": "離開閱讀模式",
-  "shell.exitZenModeTitle": "離開閱讀模式 (Esc)"
+  "shell.exitZenModeTitle": "離開閱讀模式 (Esc)",
+  "shell.more": "更多"
 }

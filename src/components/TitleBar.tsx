@@ -14,7 +14,6 @@ import {
 } from "@chakra-ui/react";
 import { useTheme } from "next-themes";
 import {
-  BookOpen,
   ChevronDown,
   Columns2,
   FilePlus2,
@@ -26,7 +25,6 @@ import {
   Moon,
   MoreHorizontal,
   PanelLeft,
-  PenLine,
   Plus,
   Save,
   Settings,
@@ -78,8 +76,6 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
     setSidebarTab,
     contentPadding,
     setContentPadding,
-    readOnly,
-    toggleReadOnly,
     setZenMode,
   } = useSettings();
   const windowWidth = useWindowWidth();
@@ -324,22 +320,6 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
             >
               <Save size={15} />
               {!isCompact && t("viewer.toolbar.save")}
-            </Button>
-          )}
-          {/* 只读:关闭 contentEditable,点链接直接跳转,选中复制不再触发编辑器 */}
-          {canEdit && (
-            <Button
-              aria-label={readOnly ? t("shell.readOnlyOff") : t("shell.readOnlyOn")}
-              title={readOnly ? t("shell.readOnlyOffTitle") : t("shell.readOnlyOnTitle")}
-              variant={readOnly ? "subtle" : "ghost"}
-              size="sm"
-              px={isCompact ? 2 : undefined}
-              gap={1.5}
-              flexShrink={0}
-              onClick={toggleReadOnly}
-            >
-              {readOnly ? <BookOpen size={15} /> : <PenLine size={15} />}
-              {!isCompact && (readOnly ? t("shell.readOnly") : t("shell.editMode"))}
             </Button>
           )}
           {/* 沉浸阅读:隐藏顶栏/标签栏/侧栏,只留正文(Esc 退出) */}
@@ -649,8 +629,8 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
             <Menu.Root positioning={{ placement: "bottom-end" }}>
               <Menu.Trigger asChild>
                 <IconButton
-                  aria-label="More"
-                  title="More"
+                  aria-label={t("shell.more")}
+                  title={t("shell.more")}
                   variant="ghost"
                   size="sm"
                   flexShrink={0}

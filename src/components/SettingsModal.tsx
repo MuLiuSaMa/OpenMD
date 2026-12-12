@@ -11,6 +11,7 @@ import {
   Menu,
   Portal,
   Slider,
+  Switch,
   Text,
   VStack,
 } from "@chakra-ui/react";
@@ -162,34 +163,35 @@ function GeneralSection() {
       {ctxMenu !== null && (
         <Flex
           justify="space-between"
-          align="center"
+          align="flex-start"
           gap={6}
           py={3}
           borderBottomWidth="1px"
           borderColor="border.subtle"
         >
-          <Box minW={0}>
+          {/* 标题 + 说明上下排,右侧只放开关:说明文字比较长,挤成一行会把控件压扁。 */}
+          <Box minW={0} flex={1}>
             <Text fontSize="sm" color="fg.muted">
               {t("settings.general.contextMenu")}
             </Text>
-            <Text fontSize="xs" color="fg.subtle" mt={0.5}>
+            <Text fontSize="xs" color="fg.subtle" mt={1} lineHeight="1.6">
               {t("settings.general.contextMenuHint")}
             </Text>
           </Box>
-          <HStack gap={3}>
-            <Text fontSize="sm">
-              {ctxMenu ? t("settings.general.contextMenuOn") : t("settings.general.contextMenuOff")}
-            </Text>
-            <Button
-              size="xs"
-              variant={ctxMenu ? "outline" : "subtle"}
-              borderColor="border.subtle"
-              disabled={ctxMenuBusy}
-              onClick={() => void toggleContextMenu()}
-            >
-              {ctxMenu ? t("settings.general.contextMenuRemove") : t("settings.general.contextMenuAdd")}
-            </Button>
-          </HStack>
+          <Switch.Root
+            size="sm"
+            flexShrink={0}
+            mt={0.5}
+            checked={ctxMenu}
+            disabled={ctxMenuBusy}
+            onCheckedChange={() => void toggleContextMenu()}
+            aria-label={t("settings.general.contextMenu")}
+          >
+            <Switch.HiddenInput />
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch.Root>
         </Flex>
       )}
       {assoc !== null && (
@@ -404,7 +406,7 @@ function AboutSection() {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme !== "light";
-  const [version, setVersion] = useState("1.0.5");
+  const [version, setVersion] = useState("1.0.6");
   const { lastCheck, tag: latestTag, check, phase, progress, errorMsg, startDownload, install } =
     useUpdate();
 

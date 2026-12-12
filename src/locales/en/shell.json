@@ -51,8 +51,9 @@
   "shell.readOnlyOff": "Switch to editing",
   "shell.readOnlyOnTitle": "Read-only: the body cannot be edited, links open on click (Ctrl+Shift+E)",
   "shell.readOnlyOffTitle": "Editing: type directly in the document (Ctrl+Shift+E)",
-  "shell.zenMode": "Reading mode",
+  "shell.zenMode": "Immersive reading",
   "shell.zenModeTitle": "Immersive reading: hides the title bar, tab bar and sidebar (Ctrl+Shift+F, Esc to exit)",
   "shell.exitZenMode": "Exit reading mode",
-  "shell.exitZenModeTitle": "Exit reading mode (Esc)"
+  "shell.exitZenModeTitle": "Exit reading mode (Esc)",
+  "shell.more": "More"
 }

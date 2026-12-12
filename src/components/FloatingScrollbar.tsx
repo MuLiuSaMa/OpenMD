@@ -11,55 +11,85 @@ export function FloatingScrollbar({ targetRef }: { targetRef: RefObject<HTMLElem
   const [hasBar, setHasBar] = useState(false);
   const [visible, setVisible] = useState(false);
   const [dragging, setDragging] = useState(false);
+  // 与 visible state 同步的镜像:滚动时不用反复 setState/重建定时器。
+  const visibleRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const drag = useRef<{ startY: number; startScroll: number; thumbH: number } | null>(null);
 
   // 滚动高帧路径:只做 DOM 样式写入;hasBar 极少变化,setState 有 bail-out。
+  // 尺寸(scrollHeight/clientHeight)由 ResizeObserver 缓存,滚动帧里只读
+  // scrollTop —— 否则每帧强制同步布局,长文档滚动会明显掉帧。
+  const metrics = useRef({ scrollHeight: 0, clientHeight: 0 });
+  const measure = useCallback(() => {
+    const el = targetRef.current;
+    if (!el) return false;
+    metrics.current = { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight };
+    return true;
+  }, [targetRef]);
+
   const update = useCallback(() => {
     const el = targetRef.current;
     if (!el) return;
-    if (el.scrollHeight <= el.clientHeight + 1) {
+    const { scrollHeight, clientHeight } = metrics.current;
+    if (!scrollHeight || scrollHeight <= clientHeight + 1) {
       setHasBar(false);
       return;
     }
     setHasBar(true);
     const thumb = thumbRef.current;
     if (!thumb) return;
-    const track = el.clientHeight;
-    const height = Math.max(32, (el.clientHeight / el.scrollHeight) * track);
+    const track = clientHeight;
+    const height = Math.max(32, (clientHeight / scrollHeight) * track);
     const maxTop = track - height;
-    const top = (el.scrollTop / (el.scrollHeight - el.clientHeight)) * Math.max(maxTop, 0);
+    const top = (el.scrollTop / (scrollHeight - clientHeight)) * Math.max(maxTop, 0);
     thumb.style.height = `${height}px`;
     thumb.style.top = `${top}px`;
   }, [targetRef]);
 
   const show = useCallback(() => {
-    setVisible(true);
+    if (!visibleRef.current) {
+      visibleRef.current = true;
+      setVisible(true);
+    }
     if (hideTimer.current) clearTimeout(hideTimer.current);
-    hideTimer.current = setTimeout(() => setVisible(false), 900);
+    hideTimer.current = setTimeout(() => {
+      visibleRef.current = false;
+      setVisible(false);
+    }, 900);
   }, []);
 
   useEffect(() => {
     const el = targetRef.current;
     if (!el) return;
+    measure();
     update();
+    // 滚动事件按帧合并:一帧最多一次样式写入,避免连续 scroll 事件堆积。
+    let raf = 0;
     const onScroll = () => {
-      update();
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        update();
+      });
       show();
     };
     el.addEventListener("scroll", onScroll, { passive: true });
     // 内容或容器尺寸变化时重算(文档刷新、字号调整、窗口缩放)。
-    const ro = new ResizeObserver(update);
+    const ro = new ResizeObserver(() => {
+      measure();
+      update();
+    });
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => {
+      cancelAnimationFrame(raf);
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
       if (hideTimer.current) clearTimeout(hideTimer.current);
     };
-  }, [update, show, targetRef]);
+  }, [measure, update, show, targetRef]);
 
   const onTrackDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const el = targetRef.current;

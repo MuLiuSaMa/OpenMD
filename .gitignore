@@ -39,6 +39,7 @@ msix/out
 
 # External reference projects
 mdhero-main
+marktext-develop
 
 # IDE & tool workspaces
 .trae
@@ -68,3 +69,4 @@ Desktop.ini
 # AI workspace data
 .workbuddy-ai
 .workbuddy
+.meowcode
