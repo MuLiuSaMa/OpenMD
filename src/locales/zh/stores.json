@@ -5,5 +5,6 @@
   "stores.api.openFileDialogTitle": "打开 Markdown 文件",
   "stores.api.openFolderDialogTitle": "选择工作区文件夹",
   "stores.api.selectImageDialogTitle": "选择图片",
-  "stores.api.imageFilterName": "图片"
+  "stores.api.imageFilterName": "图片",
+  "stores.api.newFileDialogTitle": "新建 Markdown 文件"
 }

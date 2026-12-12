@@ -42,5 +42,17 @@
   "shell.author": "作者：木流",
   "shell.noHeadings": "无标题",
   "shell.editModeOn": "已进入编辑模式",
-  "shell.editModeOff": "已退出编辑模式"
+  "shell.editModeOff": "已退出编辑模式",
+  "shell.newFile": "新建文件",
+  "shell.newFileShortcut": "新建文件 (Ctrl+N)",
+  "shell.readOnly": "只读",
+  "shell.editMode": "编辑",
+  "shell.readOnlyOn": "切换到只读模式",
+  "shell.readOnlyOff": "切换到编辑模式",
+  "shell.readOnlyOnTitle": "只读:正文不可编辑,点击链接直接打开 (Ctrl+Shift+E)",
+  "shell.readOnlyOffTitle": "编辑:可在正文中直接输入 (Ctrl+Shift+E)",
+  "shell.zenMode": "阅读模式",
+  "shell.zenModeTitle": "沉浸阅读:隐藏顶栏、标签栏和侧栏 (Ctrl+Shift+F,Esc 退出)",
+  "shell.exitZenMode": "退出阅读模式",
+  "shell.exitZenModeTitle": "退出阅读模式 (Esc)"
 }

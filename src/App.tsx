@@ -4,14 +4,15 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Flex, Box, Button, HStack, Menu, Portal, Text } from "@chakra-ui/react";
-import { Check, ChevronDown, X } from "lucide-react";
+import { Flex, Box, Button, HStack, IconButton, Menu, Portal, Text } from "@chakra-ui/react";
+import { Check, ChevronDown, Minimize2, X } from "lucide-react";
 import { TitleBar } from "./components/TitleBar";
 import { TabBar } from "./components/TabBar";
 import { Sidebar } from "./components/Sidebar";
 import { MarkdownView } from "./components/MarkdownView";
 import { EmptyState } from "./components/EmptyState";
 import { StatusBar } from "./components/StatusBar";
+import { WindowControls } from "./components/WindowControls";
 import { UpdatePopup } from "./components/UpdatePopup";
 import { AppBackground } from "./components/AppBackground";
 import { CloseDialog } from "./components/CloseDialog";
@@ -24,15 +25,16 @@ import { useUpdate } from "./stores/update";
 import { useNotice } from "./stores/notice";
 import { IS_STORE_BUILD } from "./lib/build-flags";
 import { openStandaloneFiles } from "./lib/openStandaloneFiles";
+import { newMarkdownFile } from "./lib/newFile";
 import { useWindowWidth } from "./lib/useWindowWidth";
 import { viewInAnimation } from "./theme/theme";
 import {
-  getOpenedFiles,
+  getOpenRequests,
   isDirectory,
   logAssoc,
   MARKDOWN_EXTENSIONS,
   onFileChanged,
-  onOpenedFiles,
+  onOpenRequest,
   onWorkspaceChanged,
   openFileDialog,
   openFolderDialog,
@@ -139,7 +141,7 @@ export default function App() {
   const tabs = useTabs((s) => s.tabs);
   const activeId = useTabs((s) => s.activeId);
   const refreshPath = useTabs((s) => s.refreshPath);
-  const { tocOpen, setTocOpen, backgroundImage } = useSettings();
+  const { tocOpen, setTocOpen, backgroundImage, zenMode, setZenMode } = useSettings();
   const { splitOpen, splitTabId, setSplitOpen, setSplitTabId } = useSplit();
   const [leftViewMode, setLeftViewMode] = useState<ViewMode>(() => useSettings.getState().viewMode);
   const [rightViewMode, setRightViewMode] = useState<ViewMode>("preview");
@@ -152,7 +154,6 @@ export default function App() {
   // 提示条状态放在 store 里,链接打开失败等场景也能复用同一条横幅。
   const notice = useNotice((s) => s.text);
   const showNotice = useNotice((s) => s.show);
-  const restoredRef = useRef(false);
 
   // 窗口从宽切到窄时自动收起侧栏，避免侧栏常驻挤压正文。
   const prevNarrowRef = useRef(isNarrow);
@@ -163,6 +164,24 @@ export default function App() {
       setTocOpen(false);
     }
   }, [isNarrow, setTocOpen]);
+
+  // 沉浸阅读模式:Esc 退出(与 F11 全屏互不干扰)。
+  // 启动时强制退出:这是会话内的一次性观感状态,不该被上次退出时的值带进新会话,
+  // 否则下次打开会看不到顶栏和标签栏。
+  useEffect(() => {
+    if (useSettings.getState().zenMode) setZenMode(false);
+  }, [setZenMode]);
+  useEffect(() => {
+    if (!zenMode) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setZenMode(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zenMode, setZenMode]);
 
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
   const docTabs = tabs.filter((t) => t.path !== null);
@@ -217,24 +236,62 @@ export default function App() {
     };
   }, []);
 
-  // 启动固定停留在首页(不自动恢复上次会话);只处理系统"打开方式"
-  // /拖拽缓冲的文件请求。在纯浏览器环境(开发预览)不处理。
-  // startupReady:启动排水(打开关联文件)完成前不渲染首页,避免闪一下主页。
+  // 启动固定停留在首页(不自动恢复上次会话);只处理系统"打开方式"、
+  // 双击 .md、文件夹右键菜单等外部打开请求。纯浏览器环境(开发预览)不处理。
+  //
+  // 可靠性设计(issue #11):事件通道只当"有新请求"的提示,从不携带数据。
+  // 真正的数据永远从 Rust 侧的缓冲里 drain 出来 —— 顺序是
+  //   ① 注册监听 → ② 立即 drain → ③ 每 3s 兜底 drain
+  // 监听注册之前到达的请求留在缓冲区,② 会带走;运行期到达的由事件触发 ②;
+  // 即使事件被 Tauri 静默丢弃(没有 JS 监听器时 emit 仍返回 Ok),③ 也能补上。
+  // drain 后缓冲区清空,不会像旧实现那样只排空一次、后续路径永久滞留。
+  // startupReady:首次 drain 完成前不渲染首页,避免闪一下首页。
   const [startupReady, setStartupReady] = useState(!inTauri);
   useEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    (async () => {
-      if (inTauri) {
-        const buffered = await getOpenedFiles().catch((e) => {
-          void logAssoc(`startup getOpenedFiles FAILED: ${e}`);
-          return [];
-        });
-        void logAssoc(`startup drained ${buffered.length} buffered: ${buffered.join(", ")}`);
-        await openStandaloneFiles(buffered);
+    if (!inTauri) return;
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    let timer = 0;
+    let draining = false;
+
+    const drain = async () => {
+      if (draining || disposed) return;
+      draining = true;
+      try {
+        const req = await getOpenRequests();
+        if (disposed) return;
+        if (req.folders.length > 0) {
+          void logAssoc(`drained folders: ${req.folders.join(", ")}`);
+          // 文件夹 → 工作区;有文档就顺势打开第一篇(与“打开文件夹”一致)。
+          for (const folder of req.folders) {
+            const { firstDoc } = await useWorkspace.getState().openFolder(folder);
+            if (firstDoc) await useTabs.getState().openPath(firstDoc);
+          }
+        }
+        if (req.files.length > 0) {
+          void logAssoc(`drained files: ${req.files.join(", ")}`);
+          await openStandaloneFiles(req.files);
+        }
+      } catch (e) {
+        void logAssoc(`drain open requests FAILED: ${e}`);
+      } finally {
+        draining = false;
       }
-      setStartupReady(true);
+    };
+
+    (async () => {
+      unlisten = await onOpenRequest(() => void drain());
+      // 监听就绪之后再排空:注册前到达的请求一定在缓冲区里。
+      await drain();
+      if (!disposed) setStartupReady(true);
+      timer = window.setInterval(() => void drain(), 3000);
     })();
+
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      unlisten?.();
+    };
   }, []);
 
   // OS file watchers → refresh the tab that owns the file. Per-path 100ms
@@ -258,17 +315,12 @@ export default function App() {
         }, COALESCE_MS),
       );
     });
-    const unlistenOpened = onOpenedFiles((paths) => {
-      void logAssoc(`frontend opened-files event: ${paths.join(", ")}`);
-      void openStandaloneFiles(paths);
-    });
     // 工作区目录树的外部变更(store 内部有拖尾合并,重拉展开目录)
     const unlistenWorkspace = onWorkspaceChanged(({ path }) => {
       useWorkspace.getState().refresh(path);
     });
     return () => {
       unlistenFileChanged.then((fn) => fn());
-      unlistenOpened.then((fn) => fn());
       unlistenWorkspace.then((fn) => fn());
     };
   }, [refreshPath]);
@@ -329,7 +381,11 @@ export default function App() {
       const state = useTabs.getState();
       const key = e.key.toLowerCase();
 
-      if (key === "o") {
+      if (key === "n") {
+        // Ctrl+N:新建 Markdown 文件(系统保存对话框决定落盘位置)
+        e.preventDefault();
+        void newMarkdownFile().catch((err) => setOpenError(String(err)));
+      } else if (key === "o") {
         e.preventDefault();
         if (e.shiftKey) {
           // Ctrl+Shift+O:选择文件夹打开为工作区
@@ -363,6 +419,14 @@ export default function App() {
       } else if (key === "b") {
         e.preventDefault();
         useSettings.getState().toggleToc();
+      } else if (key === "e" && e.shiftKey) {
+        // Ctrl+Shift+E:只读 / 编辑切换
+        e.preventDefault();
+        useSettings.getState().toggleReadOnly();
+      } else if (key === "f" && e.shiftKey) {
+        // Ctrl+Shift+F:沉浸阅读模式开关
+        e.preventDefault();
+        useSettings.getState().setZenMode(!useSettings.getState().zenMode);
       } else if (e.key === "=" || e.key === "+") {
         e.preventDefault();
         const { fontSize, setFontSize } = useSettings.getState();
@@ -401,10 +465,10 @@ export default function App() {
         <EmptyState />
       ) : (
         <Flex direction="column" flex={1} minH={0} {...viewInAnimation}>
-          <TitleBar onOpenError={setOpenError} />
-          <TabBar />
+          {!zenMode && <TitleBar onOpenError={setOpenError} />}
+          {!zenMode && <TabBar />}
           <Flex flex={1} minH={0} position="relative">
-            {activeTab && (
+            {!zenMode && activeTab && (
               <Sidebar
                 open={showSidebar}
                 overlay={isNarrow}
@@ -498,6 +562,38 @@ export default function App() {
             )}
           </Flex>
           <StatusBar />
+        </Flex>
+      )}
+      {/* 沉浸阅读:顶栏隐藏后保留一条透明拖拽区 + 退出/窗口按钮,避免用户失去窗口控制。
+          平时完全透明,鼠标移入才显形,不干扰阅读。 */}
+      {zenMode && startupReady && !isHome && (
+        <Flex
+          position="fixed"
+          top={0}
+          left={0}
+          right={0}
+          h="34px"
+          zIndex={90}
+          align="center"
+          justify="flex-end"
+          px={2}
+          gap={1}
+          data-tauri-drag-region=""
+          css={{
+            "&:hover": { bg: "bg.panel", boxShadow: "sm" },
+            transition: "background 0.15s",
+          }}
+        >
+          <IconButton
+            aria-label={t("shell.exitZenMode")}
+            title={t("shell.exitZenModeTitle")}
+            variant="ghost"
+            size="xs"
+            onClick={() => setZenMode(false)}
+          >
+            <Minimize2 size={14} />
+          </IconButton>
+          <WindowControls />
         </Flex>
       )}
       {notice && (

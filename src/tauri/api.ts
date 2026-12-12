@@ -74,15 +74,27 @@ export function onFileChanged(handler: (payload: FileChangedPayload) => void) {
   );
 }
 
-export function onOpenedFiles(handler: (paths: string[]) => void) {
-  return listen<string[]>("opened-files", (event) => handler(event.payload)).catch(
-    () => () => {},
-  );
+/**
+ * 打开请求的“有无”提示事件。payload 故意为空:events 在没有 JS 监听器时
+ * 会被静默丢弃,所以真正的数据永远由 [`getOpenRequests`] 主动拉取。
+ */
+export function onOpenRequest(handler: () => void) {
+  return listen("open-request", () => handler()).catch(() => () => {});
 }
 
-/** Paths buffered by the Rust side before the webview was ready. */
-export async function getOpenedFiles(): Promise<string[]> {
-  return invoke("get_opened_files");
+/** 一次被排空的打开请求:Markdown 文件 → 标签页,文件夹 → 工作区。 */
+export interface OpenRequest {
+  files: string[];
+  folders: string[];
+}
+
+/**
+ * 排空 Rust 侧缓冲的打开请求(启动参数、双击 .md、文件夹右键菜单)。
+ * 幂等且可重复调用:缓冲为空时返回空数组,不会重复打开同一请求。
+ */
+export async function getOpenRequests(): Promise<OpenRequest> {
+  const result = await invoke<Partial<OpenRequest>>("get_open_requests");
+  return { files: result?.files ?? [], folders: result?.folders ?? [] };
 }
 
 /** Native open-file dialog. Returns absolute paths, or null on cancel. */
@@ -215,6 +227,19 @@ export async function openFileWith(exe: string, path: string): Promise<void> {
 
 export async function isMdAssociated(): Promise<boolean> {
   return invoke("is_md_associated");
+}
+
+/** 资源管理器文件夹右键菜单是否已注册(仅 Windows)。 */
+export async function isContextMenuRegistered(): Promise<boolean> {
+  return invoke("is_context_menu_registered");
+}
+
+export async function registerContextMenu(): Promise<void> {
+  return invoke("register_context_menu");
+}
+
+export async function unregisterContextMenu(): Promise<void> {
+  return invoke("unregister_context_menu");
 }
 
 export async function registerMdAssociation(): Promise<void> {

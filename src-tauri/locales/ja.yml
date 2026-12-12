@@ -20,6 +20,7 @@ file_assoc:
   registry_delete_failed: "レジストリキーの削除に失敗しました: %{error}"
   registry_value_delete_failed: "レジストリ値の削除に失敗しました: %{error}"
   windows_only: Windows のみ対応
+  context_menu_label: "OpenMD で開く"
 
 qq_group:
   fallback_group_name: グループ①

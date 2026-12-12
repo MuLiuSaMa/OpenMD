@@ -37,7 +37,15 @@ import {
 import { useSettings, MAX_BACKGROUND_BLUR, type Language } from "../stores/settings";
 import { useUpdate } from "../stores/update";
 import { IS_STORE_BUILD } from "../lib/build-flags";
-import { isMdAssociated, openImageDialog, registerMdAssociation, unregisterMdAssociation } from "../tauri/api";
+import {
+  isContextMenuRegistered,
+  isMdAssociated,
+  openImageDialog,
+  registerContextMenu,
+  registerMdAssociation,
+  unregisterContextMenu,
+  unregisterMdAssociation,
+} from "../tauri/api";
 import { useBackgroundSrc } from "../lib/useBackgroundSrc";
 import { useOverlayBlur } from "../lib/overlayBlur";
 import { FloatingScrollbar } from "./FloatingScrollbar";
@@ -64,6 +72,9 @@ function GeneralSection() {
   // 文件关联状态:null = 未知/浏览器预览(不渲染该行)
   const [assoc, setAssoc] = useState<boolean | null>(null);
   const [assocBusy, setAssocBusy] = useState(false);
+  // 文件夹右键菜单(issue #24):默认不注册,用户在这里手动开启。
+  const [ctxMenu, setCtxMenu] = useState<boolean | null>(null);
+  const [ctxMenuBusy, setCtxMenuBusy] = useState(false);
   // 关闭窗口行为(与关闭询问对话框的"不再提醒"共用一个设置)
   const { closeAction, setCloseAction } = useSettings();
 
@@ -74,6 +85,9 @@ function GeneralSection() {
     isMdAssociated()
       .then(setAssoc)
       .catch(() => setAssoc(null));
+    isContextMenuRegistered()
+      .then(setCtxMenu)
+      .catch(() => setCtxMenu(null));
   }, []);
 
   const toggleAssociation = async () => {
@@ -89,6 +103,22 @@ function GeneralSection() {
       console.error("文件关联操作失败:", e);
     } finally {
       setAssocBusy(false);
+    }
+  };
+
+  const toggleContextMenu = async () => {
+    setCtxMenuBusy(true);
+    try {
+      if (ctxMenu) {
+        await unregisterContextMenu();
+      } else {
+        await registerContextMenu();
+      }
+      setCtxMenu(!ctxMenu);
+    } catch (e) {
+      console.error("文件夹右键菜单操作失败:", e);
+    } finally {
+      setCtxMenuBusy(false);
     }
   };
 
@@ -125,6 +155,39 @@ function GeneralSection() {
           ))}
         </HStack>
       </Flex>
+      {ctxMenu !== null && (
+        <Flex
+          justify="space-between"
+          align="center"
+          gap={6}
+          py={3}
+          borderBottomWidth="1px"
+          borderColor="border.subtle"
+        >
+          <Box minW={0}>
+            <Text fontSize="sm" color="fg.muted">
+              {t("settings.general.contextMenu")}
+            </Text>
+            <Text fontSize="xs" color="fg.subtle" mt={0.5}>
+              {t("settings.general.contextMenuHint")}
+            </Text>
+          </Box>
+          <HStack gap={3}>
+            <Text fontSize="sm">
+              {ctxMenu ? t("settings.general.contextMenuOn") : t("settings.general.contextMenuOff")}
+            </Text>
+            <Button
+              size="xs"
+              variant={ctxMenu ? "outline" : "subtle"}
+              borderColor="border.subtle"
+              disabled={ctxMenuBusy}
+              onClick={() => void toggleContextMenu()}
+            >
+              {ctxMenu ? t("settings.general.contextMenuRemove") : t("settings.general.contextMenuAdd")}
+            </Button>
+          </HStack>
+        </Flex>
+      )}
       {assoc !== null && (
         <Flex
           justify="space-between"

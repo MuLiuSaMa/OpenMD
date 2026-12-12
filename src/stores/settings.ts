@@ -36,6 +36,13 @@ interface SettingsState {
   backgroundBlur: number;
   /** 主视图模式:预览(MarkText 式所见即所得)或代码(原始 Markdown 源码)。 */
   viewMode: ViewMode;
+  /**
+   * 只读模式:开启后正文不可编辑(仍可选中复制),代码视图 textarea 也只读。
+   * 默认关闭,即旧版的“打开即可编辑”。
+   */
+  readOnly: boolean;
+  /** 沉浸阅读模式:隐藏顶栏、标签栏与侧栏,只留正文。 */
+  zenMode: boolean;
   /** 关闭窗口行为(勾选"不再提醒"后由关闭对话框写入)。 */
   closeAction: CloseAction;
   language: Language;
@@ -47,6 +54,9 @@ interface SettingsState {
   setBackgroundImage: (path: string | null) => void;
   setBackgroundBlur: (n: number) => void;
   setViewMode: (v: ViewMode) => void;
+  setReadOnly: (v: boolean) => void;
+  toggleReadOnly: () => void;
+  setZenMode: (v: boolean) => void;
   setCloseAction: (v: CloseAction) => void;
   setLanguage: (l: Language) => void;
 }
@@ -61,6 +71,8 @@ export const useSettings = create<SettingsState>()(
       backgroundImage: null,
       backgroundBlur: DEFAULT_BACKGROUND_BLUR,
       viewMode: "preview",
+      readOnly: false,
+      zenMode: false,
       closeAction: "ask",
       language: "auto",
       // 字号滑动过渡在 MarkdownView 的 font-size transition 中实现。
@@ -76,6 +88,9 @@ export const useSettings = create<SettingsState>()(
       setBackgroundBlur: (n) =>
         set({ backgroundBlur: Math.min(MAX_BACKGROUND_BLUR, Math.max(0, n)) }),
       setViewMode: (v) => set({ viewMode: v }),
+      setReadOnly: (v) => set({ readOnly: v }),
+      toggleReadOnly: () => set((s) => ({ readOnly: !s.readOnly })),
+      setZenMode: (v) => set({ zenMode: v }),
       setCloseAction: (v) => set({ closeAction: v }),
       setLanguage: (l) => set({ language: l }),
     }),

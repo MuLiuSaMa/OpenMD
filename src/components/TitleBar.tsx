@@ -14,15 +14,19 @@ import {
 } from "@chakra-ui/react";
 import { useTheme } from "next-themes";
 import {
+  BookOpen,
   ChevronDown,
   Columns2,
+  FilePlus2,
   FileText,
   FolderOpen,
   FolderTree,
+  Maximize2,
   Minus,
   Moon,
   MoreHorizontal,
   PanelLeft,
+  PenLine,
   Plus,
   Save,
   Settings,
@@ -34,6 +38,7 @@ import { useSplit } from "../stores/split";
 import { useWorkspace } from "../stores/workspace";
 import { openFolderDialog, openFileDialog } from "../tauri/api";
 import { openStandaloneFiles } from "../lib/openStandaloneFiles";
+import { newMarkdownFile } from "../lib/newFile";
 import { useWindowWidth } from "../lib/useWindowWidth";
 import { isDirty, useTabs } from "../stores/tabs";
 import { withViewTransition } from "../utils/viewTransition";
@@ -73,6 +78,9 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
     setSidebarTab,
     contentPadding,
     setContentPadding,
+    readOnly,
+    toggleReadOnly,
+    setZenMode,
   } = useSettings();
   const windowWidth = useWindowWidth();
   const isCompact = windowWidth < 900;
@@ -213,6 +221,15 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
     }
   };
 
+  // 新建:保存对话框 → 空文件 → 直接进入编辑。失败(权限/磁盘)时把后端文案抛到提示条。
+  const handleNewFile = async () => {
+    try {
+      await newMarkdownFile();
+    } catch (e) {
+      onOpenError?.(String(e));
+    }
+  };
+
   // 目录按钮与 Tab 联动:侧栏开着但显示文件页时,点击是切换而不是关闭。
   const tocShown = tocOpen && sidebarTab === "toc";
   const handleWorkspace = async () => {
@@ -309,6 +326,38 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
               {!isCompact && t("viewer.toolbar.save")}
             </Button>
           )}
+          {/* 只读:关闭 contentEditable,点链接直接跳转,选中复制不再触发编辑器 */}
+          {canEdit && (
+            <Button
+              aria-label={readOnly ? t("shell.readOnlyOff") : t("shell.readOnlyOn")}
+              title={readOnly ? t("shell.readOnlyOffTitle") : t("shell.readOnlyOnTitle")}
+              variant={readOnly ? "subtle" : "ghost"}
+              size="sm"
+              px={isCompact ? 2 : undefined}
+              gap={1.5}
+              flexShrink={0}
+              onClick={toggleReadOnly}
+            >
+              {readOnly ? <BookOpen size={15} /> : <PenLine size={15} />}
+              {!isCompact && (readOnly ? t("shell.readOnly") : t("shell.editMode"))}
+            </Button>
+          )}
+          {/* 沉浸阅读:隐藏顶栏/标签栏/侧栏,只留正文(Esc 退出) */}
+          {canEdit && (
+            <Button
+              aria-label={t("shell.zenMode")}
+              title={t("shell.zenModeTitle")}
+              variant="ghost"
+              size="sm"
+              px={isCompact ? 2 : undefined}
+              gap={1.5}
+              flexShrink={0}
+              onClick={() => setZenMode(true)}
+            >
+              <Maximize2 size={15} />
+              {!isCompact && t("shell.zenMode")}
+            </Button>
+          )}
           {!overflowOpen && (
             <Menu.Root
               open={openMenu}
@@ -346,6 +395,21 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
                     onPointerEnter={showOpenMenu}
                     onPointerLeave={scheduleOpenMenuClose}
                   >
+                    <Menu.Item
+                      value="new-file"
+                      display="flex"
+                      alignItems="center"
+                      gap={2}
+                      fontSize="sm"
+                      px={2}
+                      py={1.5}
+                      borderRadius="6px"
+                      cursor="pointer"
+                      onClick={() => void handleNewFile()}
+                    >
+                      <FilePlus2 size={14} />
+                      {t("shell.newFile")}
+                    </Menu.Item>
                     <Menu.Item
                       value="open-file"
                       display="flex"
@@ -625,6 +689,21 @@ export function TitleBar({ onOpenError }: { onOpenError?: (msg: string) => void 
                     )}
                     {overflowOpen && (
                       <>
+                        <Menu.Item
+                          value="overflow-new-file"
+                          display="flex"
+                          alignItems="center"
+                          gap={2}
+                          fontSize="sm"
+                          px={2}
+                          py={1.5}
+                          borderRadius="6px"
+                          cursor="pointer"
+                          onClick={() => void handleNewFile()}
+                        >
+                          <FilePlus2 size={14} />
+                          {t("shell.newFile")}
+                        </Menu.Item>
                         <Menu.Item
                           value="overflow-open-file"
                           display="flex"

@@ -56,5 +56,11 @@
   "settings.qq.copied": "Copied",
   "settings.qq.loading": "Loading...",
   "settings.qq.noData": "No QQ groups available",
-  "settings.qq.updatedAt": "Updated {{time}}"
+  "settings.qq.updatedAt": "Updated {{time}}",
+  "settings.general.contextMenu": "Folder context menu",
+  "settings.general.contextMenuHint": "Right-click a folder (or its empty area) in Explorer and choose \"Open with OpenMD\" to load it as a workspace",
+  "settings.general.contextMenuOn": "Registered",
+  "settings.general.contextMenuOff": "Not registered",
+  "settings.general.contextMenuAdd": "Register",
+  "settings.general.contextMenuRemove": "Unregister"
 }

@@ -20,6 +20,7 @@ file_assoc:
   registry_delete_failed: "Failed to delete the registry key: %{error}"
   registry_value_delete_failed: "Failed to delete the registry value: %{error}"
   windows_only: Windows only
+  context_menu_label: "Open with OpenMD"
 
 qq_group:
   fallback_group_name: "Group ①"

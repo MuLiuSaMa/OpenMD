@@ -15,18 +15,34 @@ use std::path::Path;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Stores file paths received from OS "Open With" events / argv.
-/// These can arrive before the webview is ready, so we buffer them.
+/// Stores open requests (files and/or folders) received from OS "Open With"
+/// events / argv / explorer context menu. These can arrive before the webview
+/// is ready, so we buffer them instead of relying on a one-shot event.
+///
+/// The buffer is the single source of truth: the frontend drains it whenever
+/// the `open-request` event fires, right after its listener is registered, and
+/// on a slow safety-net interval. A lost/dropped event therefore only delays a
+/// request, it can never lose it — and draining leaves the buffer empty, so it
+/// cannot grow without bound either.
 pub struct OpenedFiles {
-    pub paths: Mutex<Vec<String>>,
+    pub files: Mutex<Vec<String>>,
+    pub folders: Mutex<Vec<String>>,
 }
 
 impl Default for OpenedFiles {
     fn default() -> Self {
         Self {
-            paths: Mutex::new(Vec::new()),
+            files: Mutex::new(Vec::new()),
+            folders: Mutex::new(Vec::new()),
         }
     }
+}
+
+/// One drained batch of open requests.
+#[derive(Default, serde::Serialize)]
+pub struct OpenRequest {
+    files: Vec<String>,
+    folders: Vec<String>,
 }
 
 /// 诊断日志:追加到 app_data_dir/assoc-debug.log(排查"双击 .md 打不开"用)
@@ -50,89 +66,114 @@ pub fn debug_log(app: &AppHandle, msg: &str) {
     let _ = writeln!(f, "[{ts}] {msg}");
 }
 
-/// Drain the buffered open requests. The frontend calls this once at startup;
-/// afterwards it listens to the `opened-files` event instead.
+/// Drain buffered open requests. Idempotent and repeatable: calling it when the
+/// buffer is empty simply returns empty lists. The frontend calls it on every
+/// `open-request` event, once after registering its listener, and periodically
+/// as a safety net.
 #[tauri::command]
-fn get_opened_files(state: tauri::State<'_, OpenedFiles>, app: AppHandle) -> Vec<String> {
-    let mut paths = state.paths.lock().unwrap();
-    let result = paths.clone();
-    paths.clear();
-    debug_log(&app, &format!("get_opened_files drained: {result:?}"));
-    result
+fn get_open_requests(state: tauri::State<'_, OpenedFiles>, app: AppHandle) -> OpenRequest {
+    let files = state
+        .files
+        .lock()
+        .map(|mut b| std::mem::take(&mut *b))
+        .unwrap_or_default();
+    let folders = state
+        .folders
+        .lock()
+        .map(|mut b| std::mem::take(&mut *b))
+        .unwrap_or_default();
+    if !files.is_empty() || !folders.is_empty() {
+        debug_log(&app, &format!("drained open request: files={files:?} folders={folders:?}"));
+    }
+    OpenRequest { files, folders }
 }
 
-/// Buffer file paths and notify the frontend. Always buffering (even when the
-/// webview looks ready) keeps this race-free: a path that arrives before the
-/// listener registers is drained by the startup `get_opened_files` call.
-fn push_opened_files(app: &AppHandle, paths: Vec<String>) {
-    if paths.is_empty() {
-        debug_log(app, "push_opened_files: paths EMPTY, skipped");
+/// Buffer file/folder paths and nudge the frontend. The nudge is only a hint —
+/// the payload is intentionally empty — because delivery is not guaranteed
+/// when no JS listener is registered yet (`emit` still returns `Ok`). The
+/// frontend always pulls via `get_open_requests`, so buffering is what makes
+/// this at-least-once.
+fn push_open_request(app: &AppHandle, files: Vec<String>, folders: Vec<String>) {
+    if files.is_empty() && folders.is_empty() {
+        debug_log(app, "push_open_request: EMPTY, skipped");
         return;
     }
     if let Some(state) = app.try_state::<OpenedFiles>() {
-        if let Ok(mut buf) = state.paths.lock() {
-            buf.extend(paths.clone());
-            debug_log(app, &format!("push_opened_files buffered: {paths:?}"));
+        if !files.is_empty() {
+            if let Ok(mut buf) = state.files.lock() {
+                buf.extend(files.iter().cloned());
+                debug_log(app, &format!("push_open_request buffered files: {files:?}"));
+            }
+        }
+        if !folders.is_empty() {
+            if let Ok(mut buf) = state.folders.lock() {
+                buf.extend(folders.iter().cloned());
+                debug_log(app, &format!("push_open_request buffered folders: {folders:?}"));
+            }
         }
     }
-    match app.emit("opened-files", &paths) {
-        Ok(_) => debug_log(app, "push_opened_files emitted opened-files OK"),
-        Err(e) => debug_log(app, &format!("push_opened_files emit FAILED: {e}")),
+    match app.emit("open-request", ()) {
+        Ok(_) => debug_log(app, "push_open_request nudged frontend"),
+        Err(e) => debug_log(app, &format!("push_open_request nudge FAILED: {e}")),
     }
 }
 
-/// Extract markdown file paths from process argv (Windows "Open With" hands
-/// the file as argv[1]). Only existing files with a markdown extension pass.
-fn collect_md_args<I: Iterator<Item = String>>(args: I) -> Vec<String> {
-    args.skip(1)
-        .filter(|a| !a.starts_with('-'))
-        .map(|a| {
-            if Path::new(&a).is_absolute() {
-                a
-            } else {
-                // Dragging a file onto the exe can hand a bare relative name.
-                std::env::current_dir()
-                    .map(|d| d.join(&a).to_string_lossy().into_owned())
-                    .unwrap_or(a)
-            }
+/// 判断扩展名是否是我们支持的 Markdown 文件。
+fn is_markdown_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "md" | "markdown" | "mdown" | "mkd"
+            )
         })
-        .filter(|a| {
-            Path::new(a)
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| {
-                    matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "md" | "markdown" | "mdown" | "mkd"
-                    )
-                })
-                .unwrap_or(false)
-        })
-        .filter(|a| Path::new(a).is_file())
-        .collect()
+        .unwrap_or(false)
 }
 
-/// macOS:把 Launch Services 传来的 `file://` URL 转成本地路径,只保留
-/// 存在的 Markdown 文件(过滤规则与 [`collect_md_args`] 一致)。
+/// 把 argv 里的路径分成 (Markdown 文件, 文件夹) 两组。
+///
+/// Windows "Open With" / 文件夹右键菜单("用 OpenMD 打开")都会把目标作为
+/// argv[1] 传进来:文件 → 标签页,文件夹 → 工作区。相对路径按当前工作目录
+/// 补全(把文件拖到 exe 上时可能只给一个裸文件名)。不存在的路径直接忽略。
+fn collect_open_args<I: Iterator<Item = String>>(args: I) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    for arg in args.skip(1) {
+        if arg.starts_with('-') {
+            continue;
+        }
+        let path = if Path::new(&arg).is_absolute() {
+            std::path::PathBuf::from(&arg)
+        } else {
+            std::env::current_dir()
+                .map(|d| d.join(&arg))
+                .unwrap_or_else(|_| std::path::PathBuf::from(&arg))
+        };
+        if path.is_dir() {
+            folders.push(path.to_string_lossy().into_owned());
+        } else if path.is_file() && is_markdown_file(&path) {
+            files.push(path.to_string_lossy().into_owned());
+        }
+    }
+    (files, folders)
+}
+
+/// macOS:把 Launch Services 传来的 `file://` URL 转成本地路径,同样分成
+/// (Markdown 文件, 文件夹) 两组。
 #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
-fn collect_md_urls(urls: Vec<tauri::Url>) -> Vec<String> {
-    urls.into_iter()
-        .filter_map(|u| u.to_file_path().ok())
-        .map(|p| p.to_string_lossy().into_owned())
-        .filter(|a| {
-            Path::new(a)
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| {
-                    matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "md" | "markdown" | "mdown" | "mkd"
-                    )
-                })
-                .unwrap_or(false)
-        })
-        .filter(|a| Path::new(a).is_file())
-        .collect()
+fn collect_open_urls(urls: Vec<tauri::Url>) -> (Vec<String>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut folders = Vec::new();
+    for url in urls {
+        let Ok(path) = url.to_file_path() else { continue };
+        if path.is_dir() {
+            folders.push(path.to_string_lossy().into_owned());
+        } else if path.is_file() && is_markdown_file(&path) {
+            files.push(path.to_string_lossy().into_owned());
+        }
+    }
+    (files, folders)
 }
 
 /// 隐藏主窗口到系统托盘(前端关闭询问对话框选择"隐藏到托盘"时调用)。
@@ -154,7 +195,7 @@ pub fn run() {
     // 前端 LanguageSync 启动后会同步语言;默认中文,保证托盘菜单等原生 UI 首帧即为中文。
     rust_i18n::set_locale("zh");
 
-    let md_args = collect_md_args(std::env::args());
+    let (startup_files, startup_folders) = collect_open_args(std::env::args());
 
     tauri::Builder::default()
         // 窗口状态插件默认会恢复上次保存的 decorations 标记,导致
@@ -173,9 +214,9 @@ pub fn run() {
             // A second launch (e.g. "Open With" while running) forwards its
             // files here instead of starting a new process.
             debug_log(app, &format!("single_instance argv: {argv:?}"));
-            let paths = collect_md_args(argv.into_iter());
-            debug_log(app, &format!("single_instance filtered: {paths:?}"));
-            push_opened_files(app, paths);
+            let (files, folders) = collect_open_args(argv.into_iter());
+            debug_log(app, &format!("single_instance filtered: files={files:?} folders={folders:?}"));
+            push_open_request(app, files, folders);
             // 若窗口在托盘里,第二实例唤起时顺便显示主窗口
             tray::show_main_window(app);
         }))
@@ -184,7 +225,8 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(watcher::WatcherState::default())
         .manage(OpenedFiles {
-            paths: Mutex::new(md_args),
+            files: Mutex::new(startup_files),
+            folders: Mutex::new(startup_folders),
         })
         .invoke_handler(tauri::generate_handler![
             commands::read_markdown_file,
@@ -205,7 +247,7 @@ pub fn run() {
             watcher::stop_watching,
             watcher::watch_workspace,
             watcher::unwatch_workspace,
-            get_opened_files,
+            get_open_requests,
             hide_to_tray,
             quit_app,
             i18n::set_language,
@@ -218,6 +260,9 @@ pub fn run() {
             file_assoc::is_md_associated,
             file_assoc::register_md_association,
             file_assoc::unregister_md_association,
+            file_assoc::is_context_menu_registered,
+            file_assoc::register_context_menu,
+            file_assoc::unregister_context_menu,
             qq_group::get_qq_groups,
             qq_group::get_qq_group_icon,
         ])
@@ -266,9 +311,9 @@ pub fn run() {
             // 并且可能在 webview 就绪之前到达,所以同样走缓冲 + 事件通知。
             #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
             if let tauri::RunEvent::Opened { urls } = event {
-                let paths = collect_md_urls(urls);
-                debug_log(app, &format!("RunEvent::Opened paths: {paths:?}"));
-                push_opened_files(app, paths);
+                let (files, folders) = collect_open_urls(urls);
+                debug_log(app, &format!("RunEvent::Opened files={files:?} folders={folders:?}"));
+                push_open_request(app, files, folders);
                 tray::show_main_window(app);
             }
             #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "android")))]

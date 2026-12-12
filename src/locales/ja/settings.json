@@ -56,5 +56,11 @@
   "settings.qq.copied": "コピーしました",
   "settings.qq.loading": "読み込み中...",
   "settings.qq.noData": "QQグループのデータがありません",
-  "settings.qq.updatedAt": "{{time}} に更新"
+  "settings.qq.updatedAt": "{{time}} に更新",
+  "settings.general.contextMenu": "フォルダーの右クリックメニュー",
+  "settings.general.contextMenuHint": "エクスプローラーのフォルダー余白を右クリックして「OpenMD で開く」を選ぶと、そのフォルダーをワークスペースとして読み込みます",
+  "settings.general.contextMenuOn": "登録済み",
+  "settings.general.contextMenuOff": "未登録",
+  "settings.general.contextMenuAdd": "登録",
+  "settings.general.contextMenuRemove": "登録解除"
 }

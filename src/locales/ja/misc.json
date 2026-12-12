@@ -25,5 +25,6 @@
   "misc.close": "閉じる",
   "misc.previousSlide": "前のスライド",
   "misc.nextSlide": "次のスライド",
-  "misc.exitPresentation": "プレゼンを終了"
+  "misc.exitPresentation": "プレゼンを終了",
+  "misc.newFile": "新規ファイル"
 }

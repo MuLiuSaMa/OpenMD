@@ -20,6 +20,7 @@ file_assoc:
   registry_delete_failed: "刪除登錄檔機碼失敗: %{error}"
   registry_value_delete_failed: "刪除登錄檔值失敗: %{error}"
   windows_only: 僅支援 Windows
+  context_menu_label: "用 OpenMD 開啟"
 
 qq_group:
   fallback_group_name: ①群
