@@ -47,6 +47,7 @@ import {
   unregisterMdAssociation,
 } from "../tauri/api";
 import { useBackgroundSrc } from "../lib/useBackgroundSrc";
+import { IS_WINDOWS } from "../utils/platform";
 import { useOverlayBlur } from "../lib/overlayBlur";
 import { FloatingScrollbar } from "./FloatingScrollbar";
 import { QqGroupSection } from "./QqGroupSection";
@@ -85,9 +86,12 @@ function GeneralSection() {
     isMdAssociated()
       .then(setAssoc)
       .catch(() => setAssoc(null));
-    isContextMenuRegistered()
-      .then(setCtxMenu)
-      .catch(() => setCtxMenu(null));
+    // 右键菜单是 Windows 注册表能力,其他平台不显示这一行。
+    if (IS_WINDOWS) {
+      isContextMenuRegistered()
+        .then(setCtxMenu)
+        .catch(() => setCtxMenu(null));
+    }
   }, []);
 
   const toggleAssociation = async () => {
