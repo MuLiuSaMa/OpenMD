@@ -17,7 +17,10 @@ const CONTEXT_DIRECTORY_KEY: &str = "Directory\\shell\\OpenMD";
 
 #[cfg(windows)]
 mod imp {
-    use super::{EXTENSIONS, MD_FILE_ICON_BYTES, PROG_DESC, PROG_ID};
+    use super::{
+        CONTEXT_BACKGROUND_KEY, CONTEXT_DIRECTORY_KEY, EXTENSIONS, MD_FILE_ICON_BYTES, PROG_DESC,
+        PROG_ID,
+    };
     use rust_i18n::t;
     use std::path::PathBuf;
     use tauri::Manager;
