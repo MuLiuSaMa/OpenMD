@@ -78,6 +78,34 @@ describe("liveWysiwyg", () => {
     article.remove();
   });
 
+  it("renders inline $...$ math live and keeps currency text untouched", () => {
+    const article = document.createElement("article");
+    const p = document.createElement("p");
+    // 输入到闭合 `$` 的那一刻触发(光标紧跟公式结尾)。
+    p.textContent = "上限 $2^{53} - 1$";
+    article.appendChild(p);
+    document.body.appendChild(article);
+    setCaret(p.firstChild!, p.textContent.length);
+
+    tryInlineInputRule(article);
+    const katexEl = p.querySelector(".katex");
+    expect(katexEl).not.toBeNull();
+    // TeX 原文保留在 MathML annotation 里,写回 markdown 时才能还原公式。
+    expect(p.querySelector('annotation[encoding="application/x-tex"]')?.textContent).toContain("2^{53}");
+    article.remove();
+
+    // 货币写法(首个 $ 后是数字、闭合 $ 后还有数字)不能被当成公式。
+    const price = document.createElement("p");
+    price.textContent = "价格 $5 和 $10";
+    article.appendChild(price);
+    document.body.appendChild(article);
+    setCaret(price.firstChild!, price.textContent.length);
+    tryInlineInputRule(article);
+    expect(price.querySelector(".katex")).toBeNull();
+    expect(price.textContent).toBe("价格 $5 和 $10");
+    article.remove();
+  });
+
   it("reveals active block and inline markers on caret", () => {
     const article = document.createElement("article");
     const h1 = document.createElement("h1");

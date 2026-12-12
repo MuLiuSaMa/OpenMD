@@ -5,6 +5,8 @@
  * 3. 光标上下文语法显隐（data-md-active / data-md-inline-active）
  */
 
+import katex from "katex";
+
 const INLINE_TAGS = new Set(["STRONG", "B", "EM", "I", "DEL", "S", "CODE", "A"]);
 const BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "LI", "PRE"]);
 
@@ -210,6 +212,29 @@ const INLINE_RULES: InlineRule[] = [
       el.href = m[2];
       el.textContent = m[1];
       return el;
+    },
+  },
+  {
+    // 行内数学公式:$...$ 闭合即渲染。前后各加一条保护规则,避免把价格
+    // 误判成公式(首个 $ 后不能是空格,闭合 $ 前不能是空格、后不能是数字),
+    // 与 markdown-it-texmath 的 dollars 判定保持一致。
+    re: /\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)$/,
+    create: (m) => {
+      const tex = m[1];
+      try {
+        const wrapper = document.createElement("div");
+        wrapper.innerHTML = katex.renderToString(tex, {
+          throwOnError: false,
+          strict: "ignore",
+        });
+        const rendered = wrapper.firstElementChild;
+        if (rendered instanceof HTMLElement) return rendered;
+      } catch {
+        /* 渲染失败时退回普通文本 */
+      }
+      const fallback = document.createElement("span");
+      fallback.textContent = `$${tex}$`;
+      return fallback;
     },
   },
 ];

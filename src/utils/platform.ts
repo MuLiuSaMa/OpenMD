@@ -13,5 +13,10 @@ const UA = typeof navigator === "undefined" ? "" : navigator.userAgent;
 /** 是否为 macOS WebView。浏览器预览时同样返回 true(UI 与真实窗口保持一致)。 */
 export const IS_MACOS = /Macintosh|Mac OS X/.test(UA);
 
+/** 是否为 Windows WebView(文件夹右键菜单等仅 Windows 可用的功能据此隐藏)。 */
+export const IS_WINDOWS = /Windows/.test(UA);
+
+/** 是否为 Windows WebView(文件夹右键菜单等仅 Windows 可用的功能据此隐藏)。 */
+
 /** 是否运行在 Tauri WebView 内(false 表示普通浏览器预览)。 */
 export const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

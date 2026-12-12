@@ -25,5 +25,6 @@
   "misc.close": "Close",
   "misc.previousSlide": "Previous slide",
   "misc.nextSlide": "Next slide",
-  "misc.exitPresentation": "Exit presentation"
+  "misc.exitPresentation": "Exit presentation",
+  "misc.newFile": "New File"
 }

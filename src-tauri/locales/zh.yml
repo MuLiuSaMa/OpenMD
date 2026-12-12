@@ -20,6 +20,7 @@ file_assoc:
   registry_delete_failed: "删除注册表失败: %{error}"
   registry_value_delete_failed: "删除注册表值失败: %{error}"
   windows_only: 仅支持 Windows
+  context_menu_label: "用 OpenMD 打开"
 
 qq_group:
   fallback_group_name: ①群

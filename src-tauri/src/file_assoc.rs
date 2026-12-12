@@ -9,9 +9,18 @@ const PROG_ID: &str = "OpenMD.Markdown";
 const PROG_DESC: &str = "OpenMD Markdown Document";
 const EXTENSIONS: [&str; 4] = [".md", ".markdown", ".mdown", ".mkd"];
 
+/// 资源管理器右键菜单(静态菜单,Win10 及 Win11 的“显示更多选项”里可见)。
+/// `Background` = 文件夹空白处右键,`Directory` = 文件夹图标右键。
+/// 两者用不同的占位符:%V 是当前目录,%1 是被右键的文件夹本身。
+const CONTEXT_BACKGROUND_KEY: &str = "Directory\\Background\\shell\\OpenMD";
+const CONTEXT_DIRECTORY_KEY: &str = "Directory\\shell\\OpenMD";
+
 #[cfg(windows)]
 mod imp {
-    use super::{EXTENSIONS, MD_FILE_ICON_BYTES, PROG_DESC, PROG_ID};
+    use super::{
+        CONTEXT_BACKGROUND_KEY, CONTEXT_DIRECTORY_KEY, EXTENSIONS, MD_FILE_ICON_BYTES, PROG_DESC,
+        PROG_ID,
+    };
     use rust_i18n::t;
     use std::path::PathBuf;
     use tauri::Manager;
@@ -62,6 +71,62 @@ mod imp {
         };
         let v: String = classes.get_value("").unwrap_or_default();
         v == PROG_ID
+    }
+
+    /// 读取注册表值是否存在(用于设置页开关的初始状态)。
+    fn context_menu_key_exists(key: &str) -> bool {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(format!("Software\\Classes\\{key}"))
+            .is_ok()
+    }
+
+    pub fn is_context_menu_registered() -> bool {
+        context_menu_key_exists(CONTEXT_BACKGROUND_KEY) || context_menu_key_exists(CONTEXT_DIRECTORY_KEY)
+    }
+
+    /// 注册“用 OpenMD 打开”文件夹右键菜单(HKCU,无需管理员权限)。
+    /// 默认不注册——由用户在设置里手动开启,符合 issue #24 的要求。
+    pub fn register_context_menu(app_handle: &tauri::AppHandle) -> Result<(), String> {
+        let exe = current_exe()?;
+        let icon_path = write_icon(app_handle)?;
+        let classes = classes_root();
+        let label = t!("file_assoc.context_menu_label").into_owned();
+        let icon = format!("\"{}\",0", icon_path.display());
+
+        for (key, placeholder) in [
+            (CONTEXT_BACKGROUND_KEY, "%V"),
+            (CONTEXT_DIRECTORY_KEY, "%1"),
+        ] {
+            let (menu, _) = classes
+                .create_subkey(key)
+                .map_err(|e| t!("file_assoc.registry_write_failed", error = e).into_owned())?;
+            // 空默认值即菜单显示名,MUIVerb 提供同名的多语言显示。
+            menu.set_value("", &label).map_err(|e| e.to_string())?;
+            menu.set_value("MUIVerb", &label).map_err(|e| e.to_string())?;
+            menu.set_value("Icon", &icon).map_err(|e| e.to_string())?;
+            menu.create_subkey("command")
+                .map_err(|e| t!("file_assoc.registry_write_failed", error = e).into_owned())?
+                .0
+                .set_value("", &format!("\"{}\" \"{placeholder}\"", exe.display()))
+                .map_err(|e| e.to_string())?;
+        }
+
+        notify_shell();
+        Ok(())
+    }
+
+    pub fn unregister_context_menu() -> Result<(), String> {
+        let classes = classes_root();
+        for key in [CONTEXT_BACKGROUND_KEY, CONTEXT_DIRECTORY_KEY] {
+            // 未注册过时 delete 会返回 NotFound,视为成功。
+            if let Err(e) = classes.delete_subkey_all(key) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(t!("file_assoc.registry_delete_failed", error = e).into_owned());
+                }
+            }
+        }
+        notify_shell();
+        Ok(())
     }
 
     pub fn register(app_handle: &tauri::AppHandle) -> Result<(), String> {
@@ -145,6 +210,33 @@ pub fn register_md_association(app: tauri::AppHandle) -> Result<(), String> {
 pub fn unregister_md_association() -> Result<(), String> {
     #[cfg(windows)]
     return imp::unregister();
+    #[cfg(not(windows))]
+    Err(rust_i18n::t!("file_assoc.windows_only").into_owned())
+}
+
+#[tauri::command]
+pub fn is_context_menu_registered() -> bool {
+    #[cfg(windows)]
+    return imp::is_context_menu_registered();
+    #[cfg(not(windows))]
+    false
+}
+
+#[tauri::command]
+pub fn register_context_menu(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(windows)]
+    return imp::register_context_menu(&app);
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err(rust_i18n::t!("file_assoc.windows_only").into_owned())
+    }
+}
+
+#[tauri::command]
+pub fn unregister_context_menu() -> Result<(), String> {
+    #[cfg(windows)]
+    return imp::unregister_context_menu();
     #[cfg(not(windows))]
     Err(rust_i18n::t!("file_assoc.windows_only").into_owned())
 }

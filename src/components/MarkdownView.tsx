@@ -54,6 +54,7 @@ import {
   resolveWikiTarget,
 } from "../tauri/api";
 import { useTabs, type Tab } from "../stores/tabs";
+import { useReadingPosition } from "../stores/readingPosition";
 import { useSettings, type ViewMode } from "../stores/settings";
 import { useNotice } from "../stores/notice";
 import { useWorkspace } from "../stores/workspace";
@@ -300,7 +301,7 @@ export function MarkdownView({
   hideViewToggle?: boolean;
 }) {
   const { t } = useTranslation();
-  const { fontSize, contentPadding, viewMode: globalViewMode, setViewMode: setGlobalViewMode } = useSettings();
+  const { fontSize, contentPadding, viewMode: globalViewMode, setViewMode: setGlobalViewMode, readOnly } = useSettings();
   const viewMode = viewModeOverride ?? globalViewMode;
   const setViewMode = onViewModeChange ?? setGlobalViewMode;
   const { resolvedTheme } = useTheme();
@@ -310,6 +311,8 @@ export function MarkdownView({
   const updateDraft = useTabs((s) => s.updateDraft);
 
   const editing = tab.path !== null;
+  /** 正文是否真的可编辑:文档标签 + 非只读。只读时退回纯阅读行为。 */
+  const editable = editing && !readOnly;
   const [presenting, setPresenting] = useState(false);
 
   const baseDir = tab.path ? dirnameOf(tab.path) : undefined;
@@ -422,6 +425,8 @@ export function MarkdownView({
   // 滚动同步限流:scrollY 只低频写入 store(高频率会整树重渲染,滚动掉帧)。
   const lastScrollSyncRef = useRef(0);
   const userScrolledRef = useRef(false);
+  // 阅读位置落盘去抖:scrollend 不是所有 WebView 版本都支持,这里再兜一层。
+  const positionSaveTimerRef = useRef(0);
 
   // Post-render pass: TOC extraction, observer, copy buttons, link handlers.
   // 代码视图:目录从原始源码解析,滚动跟随观察代码里的标题行 span。
@@ -521,7 +526,8 @@ export function MarkdownView({
       const link = el as HTMLAnchorElement;
       link.addEventListener("click", async (e) => {
         e.preventDefault();
-        if (!(e.ctrlKey || e.metaKey)) return;
+        // 只读模式:单击即可跳转;编辑模式:普通点击放置光标,需 Ctrl/Cmd 才打开。
+        if (!readOnly && !(e.ctrlKey || e.metaKey)) return;
         const target = link.getAttribute("data-wiki-target");
         const workspaceRoot = useWorkspace.getState().root;
         if (!target || !workspaceRoot || !tab.path) return;
@@ -540,8 +546,9 @@ export function MarkdownView({
       if (!href || href.startsWith("#")) return;
       link.addEventListener("click", (e) => {
         e.preventDefault();
-        // 统一编辑模式下,普通点击放置光标,Ctrl/Cmd + 点击打开链接。
-        if (!(e.ctrlKey || e.metaKey)) return;
+        // 统一编辑模式下,普通点击放置光标,Ctrl/Cmd + 点击打开链接;
+        // 只读模式下普通点击直接打开。
+        if (!readOnly && !(e.ctrlKey || e.metaKey)) return;
         void openHref(href);
       });
     });
@@ -551,7 +558,7 @@ export function MarkdownView({
       // 卸载(切走/回首页)时清空目录;重挂载会立即重新提取
       setEntries([]);
     };
-  }, [viewMode, html, codeHtml, sourceHeadings, tab.path, isDark, assetPaths, setEntries, setActive, openHref]);
+  }, [viewMode, html, codeHtml, sourceHeadings, tab.path, isDark, assetPaths, setEntries, setActive, openHref, readOnly]);
 
   // 预览编辑:contentEditable 的变更 → 段落级映射回源码草稿。预览 DOM 不重渲染,
   // 光标不丢;400ms 去抖把同一块的多条变更合并成一次替换。行号在 patch 间会漂移,
@@ -704,7 +711,7 @@ export function MarkdownView({
   // Ctrl+Z / Ctrl+Y(Ctrl+Shift+Z)统一路由:自建栈优先;否则走原生撤销/重做
   // 并修复字号标记 span。直接放行原生会漏掉标记修复,所以一律接管。
   useEffect(() => {
-    if (!editing || viewMode !== "preview") return;
+    if (!editable || viewMode !== "preview") return;
     const onUndoKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
@@ -718,9 +725,9 @@ export function MarkdownView({
     };
     window.addEventListener("keydown", onUndoKey);
     return () => window.removeEventListener("keydown", onUndoKey);
-  }, [editing, viewMode, menuUndo, menuRedo]);
+  }, [editable, viewMode, menuUndo, menuRedo]);
   useEffect(() => {
-    if (!editing || viewMode !== "preview") return;
+    if (!editable || viewMode !== "preview") return;
     const article = articleRef.current;
     if (!article || !tab.path) return;
     const observer = new MutationObserver((muts) => {
@@ -744,12 +751,12 @@ export function MarkdownView({
       observer.disconnect();
       flushPreviewEdits(); // 切视图/卸载前把未落盘的编辑写进草稿
     };
-  }, [editing, viewMode, tab.id, tab.path, schedulePreviewPatch, flushPreviewEdits]);
+  }, [editable, viewMode, tab.id, tab.path, schedulePreviewPatch, flushPreviewEdits]);
 
   // MarkText 式选区浮动格式栏 + 光标上下文语法显隐
   const [selectionBar, setSelectionBar] = useState<{ x: number; y: number } | null>(null);
   useEffect(() => {
-    if (!editing || viewMode !== "preview") {
+    if (!editable || viewMode !== "preview") {
       setSelectionBar(null);
       return;
     }
@@ -779,11 +786,11 @@ export function MarkdownView({
     };
     document.addEventListener("selectionchange", onSelectionChange);
     return () => document.removeEventListener("selectionchange", onSelectionChange);
-  }, [editing, viewMode]);
+  }, [editable, viewMode]);
 
   const onArticleInput = useCallback(() => {
     const article = articleRef.current;
-    if (!article || !editing || viewMode !== "preview") return;
+    if (!article || !editable || viewMode !== "preview") return;
     const blockChanged = tryBlockInputRule(article, "input");
     if (!blockChanged) {
       tryInlineInputRule(article);
@@ -791,11 +798,11 @@ export function MarkdownView({
       setEntries(extractToc(article));
     }
     syncActiveSyntaxMarkers(article);
-  }, [editing, viewMode, setEntries]);
+  }, [editable, viewMode, setEntries]);
 
   const onArticleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLElement>) => {
-      if (!editing || viewMode !== "preview") return;
+      if (!editable || viewMode !== "preview") return;
       const article = articleRef.current;
       if (!article) return;
       if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -806,7 +813,7 @@ export function MarkdownView({
         }
       }
     },
-    [editing, viewMode],
+    [editable, viewMode],
   );
 
   const toggleInlineCodeSelection = useCallback(() => {
@@ -1049,6 +1056,44 @@ export function MarkdownView({
       const link = target.closest("a");
       const sel = selectionText();
 
+      // 只读模式:菜单只保留"不会改内容"的操作(复制/打开链接/全选)。
+      // 编辑命令(cut/paste/撤销/插入图片)在只读下无意义,干脆不出现。
+      if (readOnly) {
+        const readOnlyEntries: MenuEntry[] = [
+          {
+            type: "item",
+            label: t("viewer.menu.copy"),
+            icon: <Copy size={14} />,
+            disabled: sel.length === 0,
+            onClick: () => {
+              const text = window.getSelection()?.toString() ?? sel;
+              if (text) void navigator.clipboard.writeText(text).catch(() => {});
+            },
+          },
+        ];
+        const roHref = link?.getAttribute("href");
+        if (roHref) {
+          readOnlyEntries.push({
+            type: "item",
+            label: t("viewer.menu.openLink"),
+            icon: <ExternalLink size={14} />,
+            onClick: () => void openHref(roHref),
+          });
+        }
+        readOnlyEntries.push(
+          { type: "sep" },
+          {
+            type: "item",
+            label: t("viewer.menu.selectAll"),
+            onClick: () => {
+              const scope = articleRef.current ?? target;
+              window.getSelection()?.selectAllChildren(scope);
+            },
+          },
+        );
+        return readOnlyEntries;
+      }
+
       if (viewMode === "code") {
         const ta = codeTextareaRef.current;
         const hasSel = !!ta && ta.selectionStart < ta.selectionEnd;
@@ -1216,7 +1261,7 @@ export function MarkdownView({
       return entries;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 菜单条目依赖众多动作回调,均为稳定 useCallback
-    [editing, viewMode, menuUndo, menuRedo, insertImageAtCaret, replaceImage, resizeImage, textareaCopy, textareaPaste, applySelectionFontSize, alignSelectedBlocks, restoreMenuSelection, openHref],
+    [editable, readOnly, viewMode, menuUndo, menuRedo, insertImageAtCaret, replaceImage, resizeImage, textareaCopy, textareaPaste, applySelectionFontSize, alignSelectedBlocks, restoreMenuSelection, openHref],
   );
 
   const pasteIntoPreview = useCallback(async () => {
@@ -1243,7 +1288,7 @@ export function MarkdownView({
   /** 悬停图片时定位拖拽手柄(仅编辑+预览)。 */
   const onArticleMouseOver = useCallback(
     (e: React.MouseEvent) => {
-      if (!editing || viewMode !== "preview") return;
+      if (!editable || viewMode !== "preview") return;
       const img = (e.target as Element).closest("img");
       if (!img) {
         setResizeHandle((h) => (h ? null : h));
@@ -1252,7 +1297,7 @@ export function MarkdownView({
       const r = img.getBoundingClientRect();
       setResizeHandle({ img, x: r.left, y: r.top, w: r.width, h: r.height });
     },
-    [editing, viewMode],
+    [editable, viewMode],
   );
 
   const startImageResize = useCallback(
@@ -1286,7 +1331,7 @@ export function MarkdownView({
   useEffect(() => {
     setResizeHandle((h) => (h ? null : h));
     setMenu((m) => (m ? null : m));
-  }, [editing, viewMode, tab.id]);
+  }, [editable, viewMode, tab.id]);
 
   // Scroll restore on tab switch; keep position across content refreshes.
   // userScrolledRef:用户主动滚动后,scrollY 的低频回写不得再反推滚动位置。
@@ -1316,10 +1361,23 @@ export function MarkdownView({
     const onScrollEnd = () => {
       lastScrollSyncRef.current = performance.now();
       setScrollInStore(tab.id, el.scrollTop);
+      // 跨会话记忆:同一文件下次(哪怕重启应用)从这儿继续读。
+      if (tab.path) useReadingPosition.getState().remember(tab.path, el.scrollTop);
     };
     el.addEventListener("scrollend", onScrollEnd);
     return () => el.removeEventListener("scrollend", onScrollEnd);
-  }, [tab.id, setScrollInStore]);
+  }, [tab.id, tab.path, setScrollInStore]);
+
+  // 卸载前把当前位置落盘(关标签/切文档时可能来不及等 scrollend)。
+  useEffect(() => {
+    const el = scrollRef.current;
+    const path = tab.path;
+    return () => {
+      window.clearTimeout(positionSaveTimerRef.current);
+      if (path && el) useReadingPosition.getState().remember(path, el.scrollTop);
+    };
+  }, [tab.id, tab.path]);
+
 
   if (!tab.path) {
     return <EmptyState />;
@@ -1353,6 +1411,13 @@ export function MarkdownView({
       if (now - lastScrollSyncRef.current >= 200) {
         lastScrollSyncRef.current = now;
         setScrollInStore(tab.id, el.scrollTop);
+      }
+      if (tab.path) {
+        window.clearTimeout(positionSaveTimerRef.current);
+        positionSaveTimerRef.current = window.setTimeout(() => {
+          const cur = scrollRef.current;
+          if (cur && tab.path) useReadingPosition.getState().remember(tab.path, cur.scrollTop);
+        }, 600);
       }
     });
   };
@@ -1434,10 +1499,10 @@ export function MarkdownView({
             <div className="md-body md-code-view">
               {/* 高亮层与透明 textarea 网格叠放,编辑时视觉不变、光标可输入。 */}
               <div className="md-code-editor">
-                <pre ref={codePreRef} className="md-code-pre" aria-hidden={editing || undefined}>
+                <pre ref={codePreRef} className="md-code-pre" aria-hidden={editable || undefined}>
                   <code dangerouslySetInnerHTML={{ __html: codeHtml }} />
                 </pre>
-                {editing && (
+                {editable && (
                   <textarea
                     ref={codeTextareaRef}
                     className="md-code-textarea"
@@ -1467,7 +1532,7 @@ export function MarkdownView({
               <article
                 ref={articleRef}
                 className="md-body"
-                contentEditable={editing || undefined}
+                contentEditable={editable || undefined}
                 suppressContentEditableWarning
                 onMouseOver={onArticleMouseOver}
                 onInput={onArticleInput}
@@ -1496,7 +1561,7 @@ export function MarkdownView({
         />
       )}
       {/* 选区浮动格式栏（MarkText 风格）：选中文本时浮现加粗/斜体/删除线/行内代码/清除格式 */}
-      {selectionBar && editing && viewMode === "preview" && (
+      {selectionBar && editable && viewMode === "preview" && (
         <Flex
           position="fixed"
           zIndex={60}
@@ -1565,7 +1630,7 @@ export function MarkdownView({
         </Flex>
       )}
       {/* 图片拖拽手柄:视口定位在图片右下角,拖动实时调宽。 */}
-      {resizeHandle && editing && viewMode === "preview" && (
+      {resizeHandle && editable && viewMode === "preview" && (
         <Box
           position="fixed"
           zIndex={50}

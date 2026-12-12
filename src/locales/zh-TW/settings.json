@@ -56,5 +56,11 @@
   "settings.qq.copied": "已複製",
   "settings.qq.loading": "載入中...",
   "settings.qq.noData": "暫無 QQ 群資料",
-  "settings.qq.updatedAt": "資料更新於 {{time}}"
+  "settings.qq.updatedAt": "資料更新於 {{time}}",
+  "settings.general.contextMenu": "資料夾右鍵選單",
+  "settings.general.contextMenuHint": "在檔案總管資料夾空白處右鍵選擇「用 OpenMD 開啟」,直接載入該資料夾為工作區",
+  "settings.general.contextMenuOn": "已註冊",
+  "settings.general.contextMenuOff": "未註冊",
+  "settings.general.contextMenuAdd": "註冊",
+  "settings.general.contextMenuRemove": "取消註冊"
 }

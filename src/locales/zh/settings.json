@@ -56,5 +56,11 @@
   "settings.qq.copied": "已复制",
   "settings.qq.loading": "加载中...",
   "settings.qq.noData": "暂无 QQ 群数据",
-  "settings.qq.updatedAt": "数据更新于 {{time}}"
+  "settings.qq.updatedAt": "数据更新于 {{time}}",
+  "settings.general.contextMenu": "文件夹右键菜单",
+  "settings.general.contextMenuHint": "在资源管理器文件夹空白处右键选择“用 OpenMD 打开”,直接加载该文件夹为工作区",
+  "settings.general.contextMenuOn": "已注册",
+  "settings.general.contextMenuOff": "未注册",
+  "settings.general.contextMenuAdd": "注册",
+  "settings.general.contextMenuRemove": "取消注册"
 }

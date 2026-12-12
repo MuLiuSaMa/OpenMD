@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Box, Button, Flex, HStack, IconButton, Text, VStack } from "@chakra-ui/react";
-import { FileText, FolderOpen, FolderTree, Settings, X } from "lucide-react";
+import { FilePlus2, FileText, FolderOpen, FolderTree, Settings, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "next-themes";
 import { useTabs } from "../stores/tabs";
@@ -9,6 +9,7 @@ import { useWorkspace } from "../stores/workspace";
 import { useSettings } from "../stores/settings";
 import { openFolderDialog, openFileDialog } from "../tauri/api";
 import { openStandaloneFiles } from "../lib/openStandaloneFiles";
+import { newMarkdownFile } from "../lib/newFile";
 import { viewInAnimation } from "../theme/theme";
 import { FloatingScrollbar } from "./FloatingScrollbar";
 import { SettingsModal } from "./SettingsModal";
@@ -56,6 +57,15 @@ export function EmptyState() {
     });
   };
 
+  // 新建:先落盘再打开(标签模型以路径为身份),Ctrl+N 走同一条链路。
+  const handleNewFile = async () => {
+    try {
+      await newMarkdownFile();
+    } catch {
+      /* 用户取消或浏览器环境 */
+    }
+  };
+
   const handleClick = async () => {
     try {
       const paths = await openFileDialog();
@@ -91,6 +101,26 @@ export function EmptyState() {
         userSelect: "none",
       }}
     />
+  );
+
+  const newButton = (
+    <Button
+      size="sm"
+      variant="outline"
+      bg="transparent"
+      borderColor="fg"
+      color="fg"
+      borderRadius="8px"
+      px={6}
+      h="38px"
+      _hover={{ bg: "fg", color: "bg" }}
+      _active={{ transform: "scale(0.98)" }}
+      transition="all 0.15s"
+      onClick={handleNewFile}
+    >
+      <FilePlus2 size={15} />
+      {t("misc.newFile")}
+    </Button>
   );
 
   const openButton = (
@@ -134,7 +164,8 @@ export function EmptyState() {
   );
 
   const actionButtons = (
-    <HStack gap={3}>
+    <HStack gap={3} wrap="wrap" justify="center">
+      {newButton}
       {openButton}
       {folderButton}
     </HStack>

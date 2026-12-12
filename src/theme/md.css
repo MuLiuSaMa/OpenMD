@@ -153,7 +153,7 @@
 
 /* ---------- 代码 ---------- */
 .md-body code {
-  font-family: "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
+  font-family: "Cascadia Code", "Cascadia Mono", Consolas, "JetBrains Mono", "Courier New", monospace;
   font-size: 0.86em;
 }
 .md-body :not(pre) > code {

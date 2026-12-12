@@ -25,5 +25,6 @@
   "misc.close": "關閉",
   "misc.previousSlide": "上一頁",
   "misc.nextSlide": "下一頁",
-  "misc.exitPresentation": "結束簡報"
+  "misc.exitPresentation": "結束簡報",
+  "misc.newFile": "新建檔案"
 }

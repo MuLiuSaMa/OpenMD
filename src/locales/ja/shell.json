@@ -42,5 +42,17 @@
   "shell.author": "作者:木流",
   "shell.noHeadings": "見出しなし",
   "shell.editModeOn": "編集モードに入りました",
-  "shell.editModeOff": "編集モードを終了しました"
+  "shell.editModeOff": "編集モードを終了しました",
+  "shell.newFile": "新規ファイル",
+  "shell.newFileShortcut": "新規ファイル (Ctrl+N)",
+  "shell.readOnly": "閲覧",
+  "shell.editMode": "編集",
+  "shell.readOnlyOn": "閲覧モードに切り替え",
+  "shell.readOnlyOff": "編集モードに切り替え",
+  "shell.readOnlyOnTitle": "閲覧:本文は編集できません。リンクはクリックで開きます (Ctrl+Shift+E)",
+  "shell.readOnlyOffTitle": "編集:本文を直接入力できます (Ctrl+Shift+E)",
+  "shell.zenMode": "読書モード",
+  "shell.zenModeTitle": "読書モード:ツールバー・タブ・サイドバーを隠します (Ctrl+Shift+F、Esc で終了)",
+  "shell.exitZenMode": "読書モードを終了",
+  "shell.exitZenModeTitle": "読書モードを終了 (Esc)"
 }

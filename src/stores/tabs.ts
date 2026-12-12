@@ -10,6 +10,7 @@ import {
 import { ask } from "@tauri-apps/plugin-dialog";
 import { dirnameOf, renderFull } from "../renderer/pipeline";
 import { useConfirm } from "./confirm";
+import { useReadingPosition } from "./readingPosition";
 import { useRecent } from "./recent";
 
 export interface Tab {
@@ -165,7 +166,8 @@ export const useTabs = create<TabsState>((set, get) => ({
         draft: null,
         lastSavedAt: 0,
         diskChanged: false,
-        scrollY: 0,
+        // 跨会话的阅读位置:上次读到哪儿,这次从哪儿继续。
+        scrollY: useReadingPosition.getState().recall(path),
         error: null,
       };
       set((s) => ({
